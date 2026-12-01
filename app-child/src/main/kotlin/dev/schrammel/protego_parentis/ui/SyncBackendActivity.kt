@@ -463,11 +463,17 @@ class SyncBackendActivity : ParentGatedActivity() {
             token.topic != previous.topic
         if (serverChanged) config.move(token)
 
-        val stored = config.saveCredentials(
-            token = tokenInput.text.toString().trim().takeIf { it.isNotBlank() },
-            username = usernameInput.text.toString().trim().takeIf { it.isNotBlank() },
-            password = passwordInput.text.toString().trim().takeIf { it.isNotBlank() },
-        )
+        val stored = when (val typed = typedCredentials()) {
+            // Save exactly the mode the radio selects — not whatever happens to
+            // sit in the pre-filled fields. The fields carry the STORED values
+            // from onCreate, so saving them raw could persist a credential
+            // mode the screen does not show, and the deny-all relay then
+            // silently drops everything this phone sends.
+            is NtfyCredentials.Token -> config.saveCredentials(token = typed.token)
+            is NtfyCredentials.Basic ->
+                config.saveCredentials(username = typed.username, password = typed.password)
+            NtfyCredentials.None -> config.saveCredentials()
+        }
         if (!stored) {
             // Said rather than silent: a keystore that refused to seal leaves
             // the family running without credentials, and the 403s that follow

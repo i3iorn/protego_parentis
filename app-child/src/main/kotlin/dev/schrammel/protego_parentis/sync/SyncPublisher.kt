@@ -556,22 +556,35 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     ) {
         SyncKeying.execute {
             val current = config.load()
-            val transport = Transports.of(
-                current.copy(
-                    transport = token.kind,
-                    serverUrl = token.serverUrl,
-                    topic = token.topic,
-                    // The credentials being tried, not necessarily the stored ones —
-                    // the backend screen tests what was typed before saving it.
-                    credentials = credentials ?: current.credentials,
-                ),
+            val base = current.copy(
+                transport = token.kind,
+                serverUrl = token.serverUrl,
+                topic = token.topic,
+                // The credentials being tried, not necessarily the stored ones —
+                // the backend screen tests what was typed before saving it.
+                credentials = credentials ?: current.credentials,
             )
-                when (val result = transport.poll(Instant.now().minusSeconds(POLL_OVERLAP_SECONDS))) {
-                    is TransportResult.Ok -> onFinished("reachable")
-                    is TransportResult.Failed -> onFinished(result.message)
+            when (val poll = Transports.of(base).poll(Instant.now().minusSeconds(POLL_OVERLAP_SECONDS))) {
+                is TransportResult.Failed -> onFinished(poll.message)
+                is TransportResult.Ok -> {
+                    // Reading the topic is not the thing an announcement needs:
+                    // the relay's ACL may grant read and refuse write, and it
+                    // drops a refused POST without any error the app could
+                    // see. So the second half of the test writes. The probe
+                    // goes to a throwaway topic beside the family's — same
+                    // server, same credentials, same grant shape — and nobody
+                    // is subscribed to it, so nothing receives the noise.
+                    val probe = Transports.of(base.copy(topic = token.topic + PROBE_TOPIC_SUFFIX))
+                    when (val post = probe.publish(PROBE_ENVELOPE)) {
+                        is TransportResult.Ok -> onFinished("reachable")
+                        is TransportResult.Failed -> onFinished(
+                            "readable, but a test publish was refused: ${post.message}",
+                        )
+                    }
                 }
             }
         }
+    }
 
     internal fun syncRole(): SyncRole = transmitter.syncRole()
 
@@ -589,5 +602,15 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
 
     private companion object {
         const val POLL_OVERLAP_SECONDS = 5L
+
+        /** Written beside the family topic by the publish-direction reachability test. */
+        const val PROBE_TOPIC_SUFFIX = "-probe"
+
+        /**
+         * The probe's payload. Deliberately not a sealed family envelope: the
+         * probe topic has no subscriber, so the bytes are irrelevant — the
+         * test is whether the relay accepts the POST at all.
+         */
+        const val PROBE_ENVELOPE = "dementor reachability probe"
     }
 }
