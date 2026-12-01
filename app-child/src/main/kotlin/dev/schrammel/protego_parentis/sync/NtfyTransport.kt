@@ -244,20 +244,32 @@ class NtfyTransport(
             // No redirects: a redirect off our configured host would send traffic
             // somewhere we did not choose.
             instanceFollowRedirects = false
-            when (credentials) {
-                is NtfyCredentials.Token -> setRequestProperty("Authorization", "Bearer ${credentials.token}")
-                is NtfyCredentials.Basic -> {
-                    val value = Base64.encodeToString("${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                    setRequestProperty("Authorization", "Basic $value")
-                }
-                is NtfyCredentials.None -> Unit
-            }
+            authorizationHeader(credentials)?.let { setRequestProperty("Authorization", it) }
         }
 
     // Internal rather than private so a test can reference MAX_LINE_CHARS
     // directly instead of duplicating the number.
     internal companion object {
         const val TAG = "DementorSync"
+
+        /**
+         * The Authorization header for [credentials], or null to send none.
+         *
+         * The one place the credential mode becomes a wire header — which is
+         * also the only place a mode mix-up (a saved token while the screen
+         * says basic, say) turns into publishes a deny-all relay silently
+         * drops. Pulled out of [open] so a test can pin the mapping without
+         * opening a socket.
+         */
+        internal fun authorizationHeader(credentials: NtfyCredentials): String? = when (credentials) {
+            is NtfyCredentials.Token -> "Bearer ${credentials.token}"
+            is NtfyCredentials.Basic ->
+                "Basic " + java.util.Base64.getEncoder().encodeToString(
+                    "${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8),
+                )
+            is NtfyCredentials.None -> null
+        }
+
         val TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(15).toInt()
 
         /** A bound, so a flooded topic cannot exhaust memory on the child's phone. */

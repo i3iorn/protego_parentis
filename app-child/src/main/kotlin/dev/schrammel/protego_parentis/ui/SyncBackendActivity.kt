@@ -463,17 +463,7 @@ class SyncBackendActivity : ParentGatedActivity() {
             token.topic != previous.topic
         if (serverChanged) config.move(token)
 
-        val stored = when (val typed = typedCredentials()) {
-            // Save exactly the mode the radio selects — not whatever happens to
-            // sit in the pre-filled fields. The fields carry the STORED values
-            // from onCreate, so saving them raw could persist a credential
-            // mode the screen does not show, and the deny-all relay then
-            // silently drops everything this phone sends.
-            is NtfyCredentials.Token -> config.saveCredentials(token = typed.token)
-            is NtfyCredentials.Basic ->
-                config.saveCredentials(username = typed.username, password = typed.password)
-            NtfyCredentials.None -> config.saveCredentials()
-        }
+        val stored = saveSelectedCredentials(config, typedCredentials())
         if (!stored) {
             // Said rather than silent: a keystore that refused to seal leaves
             // the family running without credentials, and the 403s that follow
@@ -547,4 +537,27 @@ class SyncBackendActivity : ParentGatedActivity() {
 
         fun intent(context: Context) = Intent(context, SyncBackendActivity::class.java)
     }
+}
+
+/**
+ * Which arguments [SyncConfigStore.saveCredentials] receives for the
+ * credentials [typed] describes — the mode the backend screen's radio selects,
+ * not whatever happens to sit in the pre-filled fields (which carry the STORED
+ * values from onCreate). Kept apart from the vault's sealing so a test can pin
+ * it without an AndroidKeyStore. A saved mode that differs from the shown one
+ * is the silent-failure shape: the deny-all relay drops every publish without
+ * an error, and the family "never sees" the other phone.
+ * [SyncConfigStore.saveCredentials] clears the store before writing, so
+ * selecting [NtfyCredentials.None] also erases a previous mode.
+ */
+internal fun credentialSaveArgs(typed: NtfyCredentials): Triple<String?, String?, String?> =
+    when (typed) {
+        is NtfyCredentials.Token -> Triple(typed.token, null, null)
+        is NtfyCredentials.Basic -> Triple(null, typed.username, typed.password)
+        NtfyCredentials.None -> Triple(null, null, null)
+    }
+
+internal fun saveSelectedCredentials(config: SyncConfigStore, typed: NtfyCredentials): Boolean {
+    val (token, username, password) = credentialSaveArgs(typed)
+    return config.saveCredentials(token = token, username = username, password = password)
 }
