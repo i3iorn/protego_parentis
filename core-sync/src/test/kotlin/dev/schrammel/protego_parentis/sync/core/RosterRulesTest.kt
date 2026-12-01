@@ -34,6 +34,34 @@ class RosterRulesTest {
     }
 
     @Test
+    fun `a lost-pin request is a child's ask`() {
+        val (message, payload) = signed(childKeys, SyncMessageType.PIN_RECOVERY_REQUESTED, SyncRole.CHILD)
+
+        assertTrue(RosterRules.admit(message, payload, listOf(parent, child), now) is Admittance.Accepted)
+    }
+
+    @Test
+    fun `a lost-pin request signed by a parent is refused`() {
+        val (message, payload) = signed(parentKeys, SyncMessageType.PIN_RECOVERY_REQUESTED, SyncRole.CHILD)
+
+        assertTrue(RosterRules.admit(message, payload, listOf(parent, child), now) is Admittance.Refused)
+    }
+
+    @Test
+    fun `a recovery approval is a parent's word`() {
+        val (message, payload) = signed(parentKeys, SyncMessageType.PIN_RECOVERY_APPROVED, SyncRole.PARENT)
+
+        assertTrue(RosterRules.admit(message, payload, listOf(parent, child), now) is Admittance.Accepted)
+    }
+
+    @Test
+    fun `a recovery approval signed by a child is refused - the passphrase is not the authority`() {
+        val (message, payload) = signed(childKeys, SyncMessageType.PIN_RECOVERY_APPROVED, SyncRole.PARENT)
+
+        assertTrue(RosterRules.admit(message, payload, listOf(parent, child), now) is Admittance.Refused)
+    }
+
+    @Test
     fun `accepts a heartbeat from the enrolled child`() {
         val (message, payload) = signed(childKeys, SyncMessageType.HEARTBEAT, SyncRole.CHILD)
 
@@ -180,6 +208,7 @@ class RosterRulesTest {
             SyncMessageType.POLICY_SNAPSHOT to child,
             SyncMessageType.APP_INVENTORY to child,
             SyncMessageType.DIAGNOSTICS_REPORT to child,
+            SyncMessageType.PIN_RECOVERY_REQUESTED to child,
             SyncMessageType.REQUEST_DECIDED to parent,
             SyncMessageType.BONUS_GRANTED to parent,
             SyncMessageType.APP_DECIDED to parent,
@@ -190,6 +219,7 @@ class RosterRulesTest {
             SyncMessageType.APP_INVENTORY_REQUESTED to parent,
             SyncMessageType.PLACE_CREATE_REQUESTED to parent,
             SyncMessageType.DIAGNOSTICS_REQUESTED to parent,
+            SyncMessageType.PIN_RECOVERY_APPROVED to parent,
             SyncMessageType.DEVICE_VOUCHED to parent,
             SyncMessageType.DEVICE_REVOKED to parent,
             SyncMessageType.FAMILY_DISBANDED to parent,

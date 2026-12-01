@@ -118,6 +118,9 @@ class NotificationSettingsActivity : DementorActivity() {
         // Only ever posted on a phone without silent-install privilege —
         // in practice a parent's, never the managed phone's own.
         NotificationKind.UPDATE_AVAILABLE,
+        // A managed phone asking a parent to approve a PIN reset: it only
+        // ever arrives on a parent's phone, and recovery is never silent.
+        NotificationKind.PIN_RECOVERY_REQUESTED,
         -> !onChild
     }
 
@@ -201,6 +204,7 @@ class NotificationSettingsActivity : DementorActivity() {
         NotificationKind.DEVICE_REMOVED -> R.string.notify_device_removed
         NotificationKind.FAMILY_DISBANDED -> R.string.notify_family_disbanded
         NotificationKind.UPDATE_AVAILABLE -> R.string.notify_update_available
+        NotificationKind.PIN_RECOVERY_REQUESTED -> R.string.notify_pin_recovery
     }
 
     private fun detailOf(kind: NotificationKind): Int = when (kind) {
@@ -228,6 +232,7 @@ class NotificationSettingsActivity : DementorActivity() {
         NotificationKind.DEVICE_ADDED,
         NotificationKind.DEVICE_REMOVED,
         NotificationKind.FAMILY_DISBANDED,
+        NotificationKind.PIN_RECOVERY_REQUESTED,
         -> R.string.notify_always_hint
     }
 

@@ -71,6 +71,12 @@ internal object SyncWireFields {
     /** Which digest buckets a repair is being asked for. */
     const val FIELD_BUCKETS = "buckets"
 
+    /** The one-time handle a PIN-recovery exchange hangs on (docs/PIN-RECOVERY.md). */
+    const val FIELD_NONCE = "nonce"
+
+    /** Which device a PIN-recovery approval is about — the phone whose PIN is lost. */
+    const val FIELD_TARGET_DEVICE = "targetDevice"
+
     /** Minutes, then the label — so a label containing a digit cannot confuse it. */
     const val APP_SEPARATOR = ':'
 

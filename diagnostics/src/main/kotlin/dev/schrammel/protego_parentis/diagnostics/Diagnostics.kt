@@ -41,6 +41,22 @@ enum class DiagnosticEvent {
     PIN_FAILED,
     PIN_CHANGED,
 
+    /**
+     * The break-glass recovery code unlocked the parent session. Name only:
+     * like every line here, it records what the app did, not what was typed.
+     */
+    RECOVERY_UNLOCKED,
+
+    /** A recovery-code attempt was refused and the attempt counter moved. */
+    RECOVERY_ATTEMPT_FAILED,
+
+    /**
+     * The lost-PIN request over sync was approved by enough parents and this
+     * phone wiped its own PIN. Name and count only — never the nonce, never
+     * the approver.
+     */
+    PIN_RECOVERY_RESET,
+
     SYNC_PUBLISHED,
     SYNC_PUBLISH_FAILED,
     SYNC_POLLED,

@@ -739,6 +739,18 @@
     <string name="audit_bonus_granted">Gav %1$s extra på %2$s</string>
     <string name="audit_bonus_cleared">Tog bort dagens extratid</string>
     <string name="audit_pin_changed">PIN-koden ändrades</string>
+    <string name="audit_recovery_code_used">Reglerna låstes upp med återställningskoden</string>
+    <string name="audit_recovery_code_changed">En ny återställningskod skapades</string>
+    <string name="audit_pin_recovery_approved">PIN-koden på %s återställdes efter föräldragodkännande</string>
+
+    <!-- PIN-återställning över synk: förälderns sida. -->
+    <string name="recovery_notification_title">Begäran om förlorad PIN-kod</string>
+    <string name="recovery_notification_body">%1$s har tappat bort sin PIN-kod och ber en förälder godkänna en återställning.</string>
+    <string name="inbox_recovery_title">En telefon har tappat sin PIN-kod</string>
+    <string name="inbox_recovery_body">%1$s ber att få återställa sin föräldra-PIN. Godkänn med din egen PIN-kod så kan den som håller telefonen välja en ny.</string>
+    <string name="inbox_recovery_approve">Godkänn med din PIN-kod</string>
+    <string name="inbox_recovery_approved">Återställning godkänd. Ange den nya PIN-koden på den telefonen.</string>
+    <string name="notify_pin_recovery">Begäran om förlorad PIN-kod</string>
     <string name="audit_sync_on">Familjeanslutning påslagen</string>
     <string name="audit_sync_off">Familjeanslutning avstängd</string>
     <string name="audit_tamper_on">Nedlåsning påslagen</string>
@@ -980,6 +992,21 @@
     <string name="pin_biometric_subtitle">Använd fingeravtryck eller ansikte i stället för PIN-koden.</string>
     <string name="pin_biometric_use_pin">Använd PIN-kod</string>
     <string name="pin_biometric_retry">Använd fingeravtryck eller ansikte</string>
+
+    <!-- Nödkoden: visas en gång när PIN-koden skapas, används om PIN-koden tappas bort. -->
+    <string name="pin_recover_code">Återställ med kod</string>
+    <string name="pin_lost_pin">Tappat bort PIN-koden? Fråga en förälder</string>
+    <string name="pin_recovery_requested">Föräldrarna har meddelats.</string>
+    <string name="pin_recover_prompt">Ange din återställningskod.</string>
+    <string name="recovery_code_title">Återställningskod</string>
+    <string name="recovery_code_show_once">Skriv ner koden och förvara den säkert. Den visas bara den här ena gången; den låser upp reglerna om PIN-koden skulle tappas bort.</string>
+    <string name="recovery_code_copy">Kopiera</string>
+    <string name="recovery_code_done">Klar</string>
+    <string name="recovery_wrong">Koden stämmer inte.</string>
+    <plurals name="recovery_locked_out">
+        <item quantity="one">För många felaktiga koder. Vänta %d sekund.</item>
+        <item quantity="other">För många felaktiga koder. Vänta %d sekunder.</item>
+    </plurals>
 
     <string name="biometric_header">Fingeravtryck eller ansikte</string>
     <string name="biometric_enable">Tillåt fingeravtryck eller ansikte i stället för PIN-koden</string>

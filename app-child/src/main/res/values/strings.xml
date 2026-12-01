@@ -749,6 +749,18 @@
     <string name="audit_bonus_granted">Gave %1$s extra on %2$s</string>
     <string name="audit_bonus_cleared">Removed today\'s extra time</string>
     <string name="audit_pin_changed">The PIN was changed</string>
+    <string name="audit_recovery_code_used">The rules were unlocked with the recovery code</string>
+    <string name="audit_recovery_code_changed">A new recovery code was set</string>
+    <string name="audit_pin_recovery_approved">The PIN on %s was reset after parent approval</string>
+
+    <!-- Lost-PIN recovery over sync: the parent's side of the exchange. -->
+    <string name="recovery_notification_title">Lost PIN request</string>
+    <string name="recovery_notification_body">%1$s lost its PIN and asks a parent to approve a reset.</string>
+    <string name="inbox_recovery_title">A phone lost its PIN</string>
+    <string name="inbox_recovery_body">%1$s asks to reset its parent PIN. Approving with your own PIN lets whoever holds that phone set a new one.</string>
+    <string name="inbox_recovery_approve">Approve with your PIN</string>
+    <string name="inbox_recovery_approved">Recovery approved. Set the new PIN on that phone.</string>
+    <string name="notify_pin_recovery">Lost PIN request</string>
     <string name="audit_sync_on">Family connection turned on</string>
     <string name="audit_sync_off">Family connection turned off</string>
     <string name="audit_tamper_on">Lockdown turned on</string>
@@ -990,6 +1002,21 @@
     <string name="pin_biometric_subtitle">Use your fingerprint or face instead of the PIN.</string>
     <string name="pin_biometric_use_pin">Use PIN</string>
     <string name="pin_biometric_retry">Use fingerprint or face</string>
+
+    <!-- The break-glass recovery code: shown once at PIN setup, verified when the PIN is lost. -->
+    <string name="pin_recover_code">Recover with code</string>
+    <string name="pin_lost_pin">Lost the PIN? Ask a parent</string>
+    <string name="pin_recovery_requested">Parents have been notified.</string>
+    <string name="pin_recover_prompt">Enter your recovery code.</string>
+    <string name="recovery_code_title">Recovery code</string>
+    <string name="recovery_code_show_once">Write this down and keep it somewhere safe. This is the only time it is shown; it unlocks the rules if the PIN is ever lost.</string>
+    <string name="recovery_code_copy">Copy</string>
+    <string name="recovery_code_done">Done</string>
+    <string name="recovery_wrong">That code is not right.</string>
+    <plurals name="recovery_locked_out">
+        <item quantity="one">Too many wrong codes. Wait %d second.</item>
+        <item quantity="other">Too many wrong codes. Wait %d seconds.</item>
+    </plurals>
 
     <string name="biometric_header">Fingerprint or face</string>
     <string name="biometric_enable">Allow fingerprint or face instead of the PIN</string>

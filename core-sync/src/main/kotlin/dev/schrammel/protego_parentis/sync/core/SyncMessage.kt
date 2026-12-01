@@ -227,6 +227,30 @@ enum class SyncMessageType {
      * with its own privacy trade-off, not an oversight.
      */
     DIAGNOSTICS_REPORT,
+
+    /**
+     * Child → parents: this phone's PIN is lost, and it asks a parent to let
+     * it start over (docs/PIN-RECOVERY.md, mechanism A).
+     *
+     * Carries a one-time [nonce][SyncMessage.field] and nothing else — no
+     * reason, no free text. The nonce is the handle the whole exchange hangs
+     * on: an approval is only honoured while it names a still-open request,
+     * which makes a captured approval useless the moment a fresh request
+     * supersedes the old one.
+     */
+    PIN_RECOVERY_REQUESTED,
+
+    /**
+     * Parent → everyone: I, a parent, approve resetting the PIN on the phone
+     * this message names.
+     *
+     * The requesting phone wipes its PIN when enough distinct parent devices
+     * have approved (two, whenever the roster holds two or more parents).
+     * Parent-only for the same reason every other family decision is — a
+     * child that obtained the passphrase could sign this perfectly well and
+     * is refused, which is what [RosterRules] is for.
+     */
+    PIN_RECOVERY_APPROVED,
 }
 
 /**

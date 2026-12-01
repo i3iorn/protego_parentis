@@ -119,4 +119,23 @@ object Defaults {
      * of raw events; asking for more yields empty days that look like real zeros.
      */
     const val HISTORY_BACKFILL_DAYS = 7L
+
+    /**
+     * How long a lost-PIN recovery request stays answerable (docs/PIN-RECOVERY.md).
+     *
+     * Long enough for a parent to come across the notification during a normal
+     * day, short enough that a captured approval expires into uselessness. Not a
+     * preference: recovery timing is a security property, not a rule to tune.
+     */
+    const val PIN_RECOVERY_REQUEST_TTL_MINUTES = 1440L
+
+    /**
+     * How many distinct parent approvals reset a lost PIN.
+     *
+     * One parent family needs one. Two or more parents must produce two
+     * approvals, so no single stolen parent handset can quietly rewrite the
+     * managed phone's gate — and a three-parent family is not held hostage to
+     * full attendance. The cap, not the roster size, is the rule.
+     */
+    const val PIN_RECOVERY_QUORUM_MAX = 2
 }

@@ -1,14 +1,18 @@
 package dev.schrammel.protego_parentis.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.model.RequestState
 import dev.schrammel.protego_parentis.sync.InboxStore
 import dev.schrammel.protego_parentis.sync.IncomingRequest
+import dev.schrammel.protego_parentis.sync.PinRecoveryHandler
+import dev.schrammel.protego_parentis.sync.PinRecoveryStore
 import dev.schrammel.protego_parentis.sync.SyncCoordinator
 import dev.schrammel.protego_parentis.sync.SyncGraph
 import java.time.Instant
@@ -30,12 +34,35 @@ class ParentInboxActivity : ParentRoleActivity() {
 
     private lateinit var sync: SyncCoordinator
     private lateinit var inbox: InboxStore
+    private lateinit var pinRecovery: PinRecoveryHandler
     private lateinit var column: LinearLayout
 
+    /** The recovery request being approved, held until the PIN re-entry returns. */
+    private var pendingRecovery: PinRecoveryStore.IncomingRequest? = null
+
+    private val pinVerified = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val request = pendingRecovery
+        pendingRecovery = null
+        if (result.resultCode != Activity.RESULT_OK || request == null) return@registerForActivityResult
+        // The approving parent's own PIN just verified on this phone — that
+        // re-entry is the human factor behind the approval being published
+        // now (docs/PIN-RECOVERY.md).
+        pinRecovery.approve(request) { nonce, target ->
+            sync.publishPinRecoveryApproval(nonce, target)
+        }
+        decisionBanner = Banner(
+            getString(R.string.inbox_recovery_approved),
+            ok = true,
+        )
+        render()
+    }
 
     override fun onParentPhoneReady(savedInstanceState: Bundle?) {
         sync = SyncGraph.get(this)
         inbox = InboxStore(this)
+        pinRecovery = PinRecoveryHandler(this)
 
         column = contentColumn()
         showColumn(column)
@@ -55,6 +82,8 @@ class ParentInboxActivity : ParentRoleActivity() {
         column.addView(screenTitle(getString(R.string.inbox_title)))
 
         decisionBanner?.let { column.addView(infoBanner(it.text, it.ok)) }
+
+        pinRecoveryCard()?.let { column.addView(it) }
 
         val now = Instant.now()
         val all = inbox.all(now)
@@ -185,6 +214,40 @@ class ParentInboxActivity : ParentRoleActivity() {
         }
     }
 
+    /**
+     * The lost-PIN card, when a child is asking (docs/PIN-RECOVERY.md).
+     *
+     * Sits above the ordinary requests: it is rarer, more urgent, and unlike
+     * them its answer is a PIN re-entry rather than a dialog — approving it
+     * hands over control of a gate, and the cost of tapping it must be the
+     * same secret that guards everything else.
+     */
+    private fun pinRecoveryCard(): LinearLayout? {
+        val request = pinRecovery.incomingRequest() ?: return null
+        val name = request.childName.ifBlank {
+            request.childDevice.take(DEVICE_ID_FALLBACK_LENGTH)
+        }
+
+        return card {
+            addView(
+                TextView(this@ParentInboxActivity).apply {
+                    text = getString(R.string.inbox_recovery_title)
+                    styleAs(R.style.TextAppearance_Dementor_Subtitle)
+                },
+            )
+            addView(bodyText(getString(R.string.inbox_recovery_body, name)))
+            addView(
+                actionButton().apply {
+                    setText(R.string.inbox_recovery_approve)
+                    setOnClickListener {
+                        pendingRecovery = request
+                        pinVerified.launch(PinActivity.intent(this@ParentInboxActivity))
+                    }
+                },
+            )
+        }
+    }
+
     /** What the last decision banner says, until the next render replaces it. */
     private data class Banner(val text: String, val ok: Boolean)
     private var decisionBanner: Banner? = null
@@ -193,6 +256,9 @@ class ParentInboxActivity : ParentRoleActivity() {
 
         /** Enough to see this week's answers without becoming an archive. */
         private const val HISTORY_ROWS = 10
+
+        /** When no name was announced, this much of the device id stands in. */
+        private const val DEVICE_ID_FALLBACK_LENGTH = 8
 
         fun intent(context: Context) = Intent(context, ParentInboxActivity::class.java)
     }

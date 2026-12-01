@@ -492,6 +492,25 @@ class RequestNotifier(context: Context) {
         )
     }
 
+    /**
+     * A managed phone has lost its PIN and asks a parent to approve a reset
+     * (docs/PIN-RECOVERY.md, mechanism A).
+     *
+     * Deliberately says nothing beyond the phone's announced name, and routes
+     * to the inbox where the card — and the PIN re-entry it demands — live.
+     * Never silenced: see [NotificationKind.PIN_RECOVERY_REQUESTED].
+     */
+    fun notifyPinRecoveryRequested(childName: String) {
+        post(
+            channel = CHANNEL_INCOMING,
+            id = NOTIFICATION_PIN_RECOVERY,
+            kind = NotificationKind.PIN_RECOVERY_REQUESTED,
+            title = appContext.getString(R.string.recovery_notification_title),
+            body = appContext.getString(R.string.recovery_notification_body, childName),
+            destination = AppRegistry.notificationUx.openParentInbox(NOTIFICATION_PIN_RECOVERY),
+        )
+    }
+
     private fun post(
         channel: String,
         id: Int,
@@ -573,5 +592,6 @@ class RequestNotifier(context: Context) {
         const val NOTIFICATION_APP_DECIDED = NotificationIds.APP_DECIDED
         const val NOTIFICATION_AUDIT_TAMPER = NotificationIds.AUDIT_TAMPER
         const val NOTIFICATION_UPDATE_AVAILABLE = NotificationIds.UPDATE_AVAILABLE
+        const val NOTIFICATION_PIN_RECOVERY = NotificationIds.PIN_RECOVERY
     }
 }
