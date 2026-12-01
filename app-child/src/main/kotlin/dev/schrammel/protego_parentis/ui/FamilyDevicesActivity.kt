@@ -114,20 +114,24 @@ class FamilyDevicesActivity : ParentGatedActivity() {
 
         val mayApprove = Enrolment.mayApprove(role(), roster.parents().size)
 
-        if (!mayApprove || !canEdit) {
-            // Said plainly rather than by an absent button: a screen that lists
-            // phones waiting and offers nothing looks broken. In read-only the
-            // pending cards are left off entirely — deciding is the PIN-gated
-            // act — and the standing text says whose decision it is.
-            column.addView(sectionHeader(getString(R.string.devices_waiting)))
-            column.addView(bodyText(getString(R.string.devices_parents_decide)))
-        }
-
-        val pending = if (mayApprove && canEdit) roster.pending else emptyList()
+        val pending = if (mayApprove) roster.pending else emptyList()
         if (pending.isNotEmpty()) {
+            // Waiting phones are shown in read-only too — the family member
+            // looking at this screen must be able to see that a phone is
+            // standing at the door, or a parent who has not unlocked this
+            // visit reads "not pending, not known" and nothing ever gets
+            // approved. Only the deciding is PIN-gated: each card's approve
+            // affordance routes through [requestUnlock] the same way every
+            // other write on a read-only visit does.
             column.addView(sectionHeader(getString(R.string.devices_waiting)))
             column.addView(captionText(getString(R.string.devices_waiting_hint)))
             addCollapsibleRows(column, pending.map(::pendingCard))
+        } else if (!mayApprove || !canEdit) {
+            // Said plainly rather than by an absent button: a screen that
+            // lists nothing waiting and offers nothing looks broken. In
+            // read-only the standing text says whose decision it is.
+            column.addView(sectionHeader(getString(R.string.devices_waiting)))
+            column.addView(bodyText(getString(R.string.devices_parents_decide)))
         }
 
         val refused = roster.refused
@@ -224,7 +228,13 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                         layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply {
                             marginEnd = dimen(R.dimen.space_xs)
                         }
-                        setOnClickListener { confirmApprove(device) }
+                        setOnClickListener {
+                            // Seeing who is waiting is read-only; deciding is
+                            // not. On a read-only visit the tap asks for the
+                            // PIN first, and the same decision follows it.
+                            if (canEdit) confirmApprove(device)
+                            else requestUnlock { confirmApprove(device) }
+                        }
                     },
                 )
                 addView(
@@ -232,8 +242,11 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                         setText(R.string.devices_reject)
                         layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
                         setOnClickListener {
-                            roster.reject(device.id)
-                            render()
+                            val reject = {
+                                roster.reject(device.id)
+                                render()
+                            }
+                            if (canEdit) reject() else requestUnlock { reject() }
                         }
                     },
                 )
