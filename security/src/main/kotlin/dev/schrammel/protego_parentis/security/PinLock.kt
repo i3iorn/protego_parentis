@@ -53,6 +53,22 @@ class PinLock(context: Context) {
         return true
     }
 
+    /**
+     * Removes the stored PIN salt and hash from SharedPreferences. This is a
+     * non-verifying, single-shot operation intended for recovery (e.g. a forgotten
+     * PIN on a device-owner phone). Callers MUST verify the current PIN first —
+     * this does not re-enter any lockout counter. Returns true if the keys were
+     * present and removed.
+     */
+    fun clear(): Boolean {
+        val removed = prefs.contains(KEY_HASH) || prefs.contains(KEY_SALT)
+        prefs.edit(commit = true) {
+            remove(KEY_SALT)
+            remove(KEY_HASH)
+        }
+        return removed
+    }
+
     private fun encode(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
     private fun decode(value: String): ByteArray? =
