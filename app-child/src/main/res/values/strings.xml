@@ -651,6 +651,19 @@
 
     <!-- Choosing which side of the family this install is. -->
     <string name="onboarding_step">Step %1$d of %2$d</string>
+
+    <!-- Device-owner onboarding: the phone being limited needs the grant to enforce anything. -->
+    <string name="owner_title">Device owner</string>
+    <string name="owner_status_yes">This phone is the device owner. Everything it enforces is backed by the system.</string>
+    <string name="owner_status_no">This phone is not the device owner yet.</string>
+    <string name="owner_why">Without this grant the app can ask and warn, but it cannot suspend apps, block uninstall, or lock the phone — the limits will look like they are on while nothing enforces them. One command from a computer grants it, and it only needs to happen once.</string>
+    <string name="owner_how">On a computer with this phone plugged in and USB debugging on:</string>
+    <string name="owner_recheck">I ran the command — check again</string>
+    <string name="owner_recheck_hint">Grant it before adding a Google account to this phone — Android refuses the grant on a device that has one. You can also come back to this later from Settings.</string>
+    <string name="owner_copy">Copy command</string>
+    <string name="owner_copied">Command copied.</string>
+    <string name="owner_continue">Continue</string>
+    <string name="owner_later">You can skip this — the app still works as a family member without it, it just cannot enforce. The banner above will keep saying so until it is granted.</string>
     <string name="role_title">Whose phone is this?</string>
     <string name="role_intro">Dementor Watch is one app doing two jobs. Pick the one that matches this phone.</string>
     <string name="role_child_header">The phone with the limits</string>

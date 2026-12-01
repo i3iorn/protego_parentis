@@ -104,8 +104,8 @@ internal fun Activity.captionText(text: String): TextView = TextView(this).apply
     setPadding(0, dimen(R.dimen.space_hairline), 0, dimen(R.dimen.space_xs))
 }
 
-/** Role, PIN, join — first-time setup's fixed sequence, for [stepIndicator]. */
-internal const val ONBOARDING_STEPS = 3
+/** Role, PIN, owner, join — first-time setup's fixed sequence, for [stepIndicator]. */
+internal const val ONBOARDING_STEPS = 4
 
 /**
  * "Step 2 of 3," for the handful of screens that only ever run back-to-back

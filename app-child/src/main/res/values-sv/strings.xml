@@ -641,6 +641,18 @@
 
     <!-- Vilken sida av familjen den här installationen är. -->
     <string name="onboarding_step">Steg %1$d av %2$d</string>
+    <!-- Enhetens ägare: den begränsade telefonen behöver behörigheten för att något ska verkställas. -->
+    <string name="owner_title">Enhetens ägare</string>
+    <string name="owner_status_yes">Den här telefonen är enhetens ägare. Allt programmet verkställer backas upp av systemet.</string>
+    <string name="owner_status_no">Den här telefonen är inte enhetens ägare ännu.</string>
+    <string name="owner_why">Utan den här behörigheten kan programmet bara fråga och varna – det kan inte pausa appar, blockera avinstallation eller låsa telefonen. Gränserna ser ut att gälla men inget verkställer dem. Ett enda kommando från en dator ger behörigheten, och det behöver bara göras en gång.</string>
+    <string name="owner_how">På en dator med den här telefonen inkopplad och USB-felsökning på:</string>
+    <string name="owner_recheck">Jag körde kommandot – kontrollera igen</string>
+    <string name="owner_recheck_hint">Ge behörigheten innan ett Google-konto läggs till på telefonen – Android nekar den på en enhet som har ett. Du kan också komma tillbaka hit senare via Inställningar.</string>
+    <string name="owner_copy">Kopiera kommandot</string>
+    <string name="owner_copied">Kommandot kopierades.</string>
+    <string name="owner_continue">Fortsätt</string>
+    <string name="owner_later">Du kan hoppa över det här – programmet fungerar som familjemedlem ändå, det verkställer bara inget. Bandet ovan säger det tills behörigheten finns.</string>
     <string name="role_title">Vems telefon är det här?</string>
     <string name="role_intro">Dementor Watch är en app med två uppgifter. Välj den som passar den här telefonen.</string>
     <string name="role_child_header">Telefonen med gränserna</string>

@@ -159,9 +159,14 @@ class RoleSetupActivity : DementorActivity() {
         // this app is for beyond a timer — and the moment somebody is setting it
         // up next to the other phone is the only moment when connecting them is
         // easy. It can still be skipped.
+        // The phone being limited gets the device-owner step first: enforcement
+        // is why that phone exists, and the grant must come from outside the
+        // app, so setup walks the parent through it while the cable is in hand.
         startActivity(
-            JoinFamilyActivity.intent(this, onboarding = true)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK),
+            when (role) {
+                DeviceRole.CHILD -> DeviceOwnerActivity.intent(this, onboarding = true)
+                DeviceRole.PARENT -> JoinFamilyActivity.intent(this, onboarding = true)
+            }.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         finish()
     }

@@ -226,7 +226,7 @@ class JoinFamilyActivity : ParentGatedActivity() {
         return
         }
 
-        if (onboarding) column.addView(stepIndicator(3))
+        if (onboarding) column.addView(stepIndicator(4))
         column.addView(screenTitle(getString(R.string.join_title)))
         column.addView(bodyText(getString(R.string.join_intro)))
         if (onboarding) column.addView(captionText(getString(R.string.join_onboarding_hint)))
