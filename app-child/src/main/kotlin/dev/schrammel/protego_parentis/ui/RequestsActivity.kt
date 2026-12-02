@@ -245,13 +245,17 @@ class RequestsActivity : DementorActivity() {
     private fun renderHistory() {
         container.addView(subHeading(getString(R.string.requests_history), R.style.TextAppearance_Dementor_Section))
 
-        Background.load(this, { coordinator.all() }) { all ->
-            if (all.isEmpty()) {
-                container.addView(bodyText(getString(R.string.requests_none)))
-            } else {
-                addCollapsibleRows(container, all.map(::requestRow))
-            }
-        }
+        Background.load(
+            this,
+            { coordinator.all() },
+            onResult = { all ->
+                if (all.isEmpty()) {
+                    container.addView(bodyText(getString(R.string.requests_none)))
+                } else {
+                    addCollapsibleRows(container, all.map(::requestRow))
+                }
+            },
+        )
     }
 
     private fun requestRow(request: Request): LinearLayout = LinearLayout(this).apply {

@@ -101,16 +101,20 @@ class AppLimitsActivity : ParentGatedActivity() {
         target = resolved
         if (!requireStillInFamily(target)) return
 
-        Background.load(this, {
-            // Both the app list and the stored limits come off disk (or, for a
-            // parent editing another device's rules, off the replica).
-            appCatalog(this, target).launchable() to
-                limitsFrom(contextRuleRuleStore(this, target).read())
-        }) { (loadedApps, loadedLimits) ->
-            apps = loadedApps
-            limits = loadedLimits
-            renderRows()
-        }
+        Background.load(
+            this,
+            {
+                // Both the app list and the stored limits come off disk (or, for a
+                // parent editing another device's rules, off the replica).
+                appCatalog(this, target).launchable() to
+                    limitsFrom(contextRuleRuleStore(this, target).read())
+            },
+            onResult = { (loadedApps, loadedLimits) ->
+                apps = loadedApps
+                limits = loadedLimits
+                renderRows()
+            },
+        )
     }
 
     /**

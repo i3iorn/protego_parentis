@@ -96,14 +96,18 @@ class ContextRulesActivity : ParentGatedActivity() {
      * one line mutating in place (rules-UX phase C).
      */
     private fun reload() {
-        Background.load(this, {
-            val rules = contextRuleRuleStore(this, target).read()
-            val places = placeRuleStore(this, target).read()
-            val capabilities = if (target.isOwnDevice) ContextProvider(this).capabilities() else null
-            Loaded(rules, places, capabilities, RuleVersionWarning.read(this))
-        }) { loaded ->
-            render(loaded.rules, loaded.places, loaded.capabilities, loaded.versions)
-        }
+        Background.load(
+            this,
+            {
+                val rules = contextRuleRuleStore(this, target).read()
+                val places = placeRuleStore(this, target).read()
+                val capabilities = if (target.isOwnDevice) ContextProvider(this).capabilities() else null
+                Loaded(rules, places, capabilities, RuleVersionWarning.read(this))
+            },
+            onResult = { loaded ->
+                render(loaded.rules, loaded.places, loaded.capabilities, loaded.versions)
+            },
+        )
     }
 
     private class Loaded(

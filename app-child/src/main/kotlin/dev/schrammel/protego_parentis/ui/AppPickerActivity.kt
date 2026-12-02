@@ -71,11 +71,15 @@ class AppPickerActivity : ParentGatedActivity() {
      * firing it and guessing.
      */
     private fun reloadCatalog(onLoaded: () -> Unit = {}) {
-        Background.load(this, { appCatalog(this, target).launchable() }) { loadedApps ->
-            apps = loadedApps
-            renderRows()
-            onLoaded()
-        }
+        Background.load(
+            this,
+            { appCatalog(this, target).launchable() },
+            onResult = { loadedApps ->
+                apps = loadedApps
+                renderRows()
+                onLoaded()
+            },
+        )
     }
 
     /**

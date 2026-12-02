@@ -288,18 +288,19 @@ class ChatActivity : DementorActivity() {
      */
     private fun render() {
         Background.load(
-            this,
-            {
-                val messages = store.all()
-                val connected = sync.settings().isUsable
-                val others = if (connected) roster.devices else emptyList()
-                Render(messages, others, connected)
-            },
-        ) { data ->
-            composer.visibility = if (data.connected) View.VISIBLE else View.GONE
-            if (data.connected) renderStatus(data.others) else status.visibility = View.GONE
-            renderConversation(data.messages, data.connected)
-        }
+                    this,
+                    {
+                        val messages = store.all()
+                        val connected = sync.settings().isUsable
+                        val others = if (connected) roster.devices else emptyList()
+                        Render(messages, others, connected)
+                    },
+                    onResult = { data ->
+                        composer.visibility = if (data.connected) View.VISIBLE else View.GONE
+                        if (data.connected) renderStatus(data.others) else status.visibility = View.GONE
+                        renderConversation(data.messages, data.connected)
+                    },
+                )
     }
 
     /** One shot of what the conversation screens need, computed off the main thread. */

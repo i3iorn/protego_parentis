@@ -299,12 +299,16 @@ class HomeActivity : DementorActivity(), HomeDestinationHandler {
      */
     private fun renderFamilyBanner() {
         familyBannerHolder.removeAllViews()
-        Background.load(this, { FamilyStatus.read(this) to RuleVersionWarning.read(this) }) { (snapshot, versions) ->
-            ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }
-                ?.let(familyBannerHolder::addView)
-            familyBanner(snapshot) { startActivity(FamilyDevicesActivity.intent(this)) }
-                ?.let(familyBannerHolder::addView)
-        }
+        Background.load(
+            this,
+            { FamilyStatus.read(this) to RuleVersionWarning.read(this) },
+            onResult = { (snapshot, versions) ->
+                ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }
+                    ?.let(familyBannerHolder::addView)
+                familyBanner(snapshot) { startActivity(FamilyDevicesActivity.intent(this)) }
+                    ?.let(familyBannerHolder::addView)
+            },
+        )
     }
 
     override fun onResume() {
@@ -328,14 +332,18 @@ class HomeActivity : DementorActivity(), HomeDestinationHandler {
      * to open a menu to find out.
      */
     private fun renderMenuBadge() {
-        Background.load(this, { RequestCoordinator(this).pending().size }) { waiting ->
-            menuButton.text = if (waiting > 0) "☰ $waiting" else "☰"
-            menuButton.contentDescription = if (waiting > 0) {
-                resources.getQuantityString(R.plurals.home_menu_waiting, waiting, waiting)
-            } else {
-                getString(R.string.home_menu)
-            }
-        }
+        Background.load(
+            this,
+            { RequestCoordinator(this).pending().size },
+            onResult = { waiting ->
+                menuButton.text = if (waiting > 0) "☰ $waiting" else "☰"
+                menuButton.contentDescription = if (waiting > 0) {
+                    resources.getQuantityString(R.plurals.home_menu_waiting, waiting, waiting)
+                } else {
+                    getString(R.string.home_menu)
+                }
+            },
+        )
     }
 
     /**
@@ -347,13 +355,17 @@ class HomeActivity : DementorActivity(), HomeDestinationHandler {
      */
     private fun renderActivityBanner() {
         activityBannerHolder.removeAllViews()
-        Background.load(this, {
-            val entries = Audit.entries(this)
-            ActivitySeenTracker(this).unseen(entries).size
-        }) { count ->
-            activityBanner(count) { startActivity(AuditActivity.intent(this)) }
-                ?.let(activityBannerHolder::addView)
-        }
+        Background.load(
+            this,
+            {
+                val entries = Audit.entries(this)
+                ActivitySeenTracker(this).unseen(entries).size
+            },
+            onResult = { count ->
+                activityBanner(count) { startActivity(AuditActivity.intent(this)) }
+                    ?.let(activityBannerHolder::addView)
+            },
+        )
     }
 
     /**
@@ -361,9 +373,13 @@ class HomeActivity : DementorActivity(), HomeDestinationHandler {
      * notification away. Returns true when the celebration took over the screen.
      */
     private fun showPendingCelebration() {
-        Background.load(this, { runCatching { goals.refresh() }.getOrNull() }) { earned ->
-            if (earned != null) startActivity(CelebrationActivity.intent(this))
-        }
+        Background.load(
+            this,
+            { runCatching { goals.refresh() }.getOrNull() },
+            onResult = { earned ->
+                if (earned != null) startActivity(CelebrationActivity.intent(this))
+            },
+        )
     }
 
     /**
@@ -389,7 +405,11 @@ class HomeActivity : DementorActivity(), HomeDestinationHandler {
      * installed-app list. All of that ran on the main thread on every resume.
      */
     private fun render() {
-        Background.load(this, { coordinator.evaluate() }, ::show)
+        Background.load(
+            this,
+            { coordinator.evaluate() },
+            onResult = ::show,
+        )
     }
 
     /**

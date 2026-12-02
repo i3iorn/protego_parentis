@@ -128,15 +128,19 @@ class CategoryEditActivity : ParentGatedActivity() {
             return
         }
 
-        Background.load(this, {
-            val store = policyRuleStore(this, target)
-            val found = intent.getStringExtra(EXTRA_ID)?.let { id -> store.categories().firstOrNull { it.id == id } }
-            // The rule is the live source now; the stored field is a fallback
-            // for a category not yet migrated (or a device mid-upgrade)
-            // rather than the everyday path.
-            val rules = contextRuleRuleStore(this, target).read()
-            found to rules
-        }) { (found, rules) -> applyLoaded(found, rules) }
+        Background.load(
+            this,
+            {
+                val store = policyRuleStore(this, target)
+                val found = intent.getStringExtra(EXTRA_ID)?.let { id -> store.categories().firstOrNull { it.id == id } }
+                // The rule is the live source now; the stored field is a fallback
+                // for a category not yet migrated (or a device mid-upgrade)
+                // rather than the everyday path.
+                val rules = contextRuleRuleStore(this, target).read()
+                found to rules
+            },
+            onResult = { (found, rules) -> applyLoaded(found, rules) },
+        )
     }
 
     /**

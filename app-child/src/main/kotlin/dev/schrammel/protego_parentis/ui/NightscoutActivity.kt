@@ -120,10 +120,14 @@ class NightscoutActivity : ParentGatedActivity() {
             return
         }
         toast(R.string.nightscout_testing)
-        Background.load(this, { GlucoseSource.fetch(this) }) { result ->
-            tested = result
-            render()
-        }
+        Background.load(
+                    this,
+                    { GlucoseSource.fetch(this) },
+                    onResult = { result ->
+                        tested = result
+                        render()
+                    },
+                )
     }
 
     /** What the phone knows right now, in one or two lines. */

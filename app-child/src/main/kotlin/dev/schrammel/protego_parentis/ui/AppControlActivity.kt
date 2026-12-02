@@ -146,13 +146,13 @@ class AppControlActivity : ParentGatedActivity() {
             } else {
                 (emptyList<AppInfo>() to apps) to RowState(snapshot, rules)
             }
-        }) { (pair, state) ->
+        }, onResult = { (pair, state) ->
             val (pending, rest) = pair
             fresh = pending
             known = rest
             rowState = state
             renderRows()
-        }
+        })
     }
 
     /**

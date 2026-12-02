@@ -201,22 +201,30 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         // family that is fine, wait for news that there is nothing to report.
         val banner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(banner)
-        Background.load(this, { FamilyStatus.read(this) to RuleVersionWarning.read(this) }) { (snapshot, versions) ->
-            ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }
-                ?.let(banner::addView)
-            familyBanner(snapshot) { startActivity(FamilyDevicesActivity.intent(this)) }
-                ?.let(banner::addView)
-        }
+        Background.load(
+            this,
+            { FamilyStatus.read(this) to RuleVersionWarning.read(this) },
+            onResult = { (snapshot, versions) ->
+                ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }
+                    ?.let(banner::addView)
+                familyBanner(snapshot) { startActivity(FamilyDevicesActivity.intent(this)) }
+                    ?.let(banner::addView)
+            },
+        )
 
         val activityBannerHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(activityBannerHolder)
-        Background.load(this, {
-            val entries = Audit.entries(this)
-            ActivitySeenTracker(this).unseen(entries).size
-        }) { count ->
-            activityBanner(count) { startActivity(AuditActivity.intent(this)) }
-                ?.let(activityBannerHolder::addView)
-        }
+        Background.load(
+            this,
+            { 
+                val entries = Audit.entries(this) 
+                ActivitySeenTracker(this).unseen(entries).size 
+            },
+            onResult = { count ->
+                activityBanner(count) { startActivity(AuditActivity.intent(this)) }
+                    ?.let(activityBannerHolder::addView)
+            },
+        )
 
         column.addView(sectionHeader(getString(R.string.parent_today_header)))
         column.addView(todayCard())

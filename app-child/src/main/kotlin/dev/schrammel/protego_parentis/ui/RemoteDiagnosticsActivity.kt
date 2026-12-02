@@ -81,14 +81,15 @@ class RemoteDiagnosticsActivity : ParentGatedActivity() {
                     )
                 }
             },
-        ) { text ->
-            if (text == null) {
-                column.addView(bodyText(getString(R.string.remote_diagnostics_empty)))
-            } else {
-                column.addView(cardFor(text))
-                column.addView(shareButton(text))
-            }
-        }
+            onResult = { text ->
+                if (text == null) {
+                    column.addView(bodyText(getString(R.string.remote_diagnostics_empty)))
+                } else {
+                    column.addView(cardFor(text))
+                    column.addView(shareButton(text))
+                }
+            },
+        )
     }
 
     private fun cardFor(text: String): View =

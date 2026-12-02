@@ -389,26 +389,34 @@ class DeviceControlActivity : ParentGatedActivity() {
         }
 
     private fun confirmRelease(coordinator: EnforcementCoordinator) {
-        Background.load(this, { coordinator.isDeviceOwner() }) { owner ->
-            if (!owner) {
-                toast(R.string.rules_release_not_owner, Toast.LENGTH_LONG)
-                return@load
-            }
-            confirmDialog(
-                R.string.rules_release_confirm_title,
-                R.string.rules_release_confirm_body,
-                R.string.rules_release,
-            ) {
-                Audit.record(
-                    context = this,
-                    actor = AuditActor.PARENT,
-                    action = AuditAction.DEVICE_RELEASED,
-                )
-                Background.load(this, { coordinator.releaseDevice() }) {
-                    toast(R.string.rules_release_done, Toast.LENGTH_LONG)
-                    finish()
+        Background.load(
+            this,
+            { coordinator.isDeviceOwner() },
+            onResult = { owner ->
+                if (!owner) {
+                    toast(R.string.rules_release_not_owner, Toast.LENGTH_LONG)
+                    return@load
                 }
-            }
-        }
+                confirmDialog(
+                    R.string.rules_release_confirm_title,
+                    R.string.rules_release_confirm_body,
+                    R.string.rules_release,
+                ) {
+                    Audit.record(
+                        context = this,
+                        actor = AuditActor.PARENT,
+                        action = AuditAction.DEVICE_RELEASED,
+                    )
+                    Background.load(
+                        this,
+                        { coordinator.releaseDevice() },
+                        onResult = {
+                            toast(R.string.rules_release_done, Toast.LENGTH_LONG)
+                            finish()
+                        },
+                    )
+                }
+            },
+        )
     }
 }
