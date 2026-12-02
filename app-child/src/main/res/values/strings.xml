@@ -911,6 +911,7 @@
     <string name="devices_fingerprint">Fingerprint</string>
     <string name="devices_no_identity">Not available</string>
     <string name="devices_fingerprint_hint">Read this out when approving this phone on another one. If the codes differ, do not approve it.</string>
+    <string name="devices_version">Version</string>
     <string name="devices_rename_this">Rename this phone</string>
     <string name="devices_renamed">Renamed. The other phones will see it shortly.</string>
     <string name="devices_waiting">Waiting to be approved</string>

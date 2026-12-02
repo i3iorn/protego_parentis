@@ -190,6 +190,12 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                 settings.deviceId.ifBlank { getString(R.string.devices_no_identity) },
             ),
         )
+        addView(
+            statRow(
+                getString(R.string.devices_version),
+                myVersion,
+            ),
+        )
         addView(captionText(getString(R.string.devices_fingerprint_hint)))
         addView(
             Button(this@FamilyDevicesActivity).apply {
@@ -308,14 +314,17 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                 styleAs(R.style.TextAppearance_Dementor_Caption)
             },
         )
-        // Only when it differs. A version that matches is not news, and one we
-        // have never been told is not a mismatch.
-        if (versionsDiffer(myVersion, device.appVersion)) {
+        // The version is shown for every known device so the family can see
+        // each phone's version; it is flagged only when it differs from this one.
+        // A version we have never been told is not a mismatch, so nothing shows.
+        if (device.appVersion != null) {
             addView(
                 TextView(context).apply {
                     text = getString(R.string.devices_version_other, device.appVersion)
                     styleAs(R.style.TextAppearance_Dementor_Caption)
-                    setTextColor(ContextCompat.getColor(context, R.color.state_warning))
+                    if (versionsDiffer(myVersion, device.appVersion)) {
+                        setTextColor(ContextCompat.getColor(context, R.color.state_warning))
+                    }
                 },
             )
         }
