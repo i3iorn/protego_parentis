@@ -18,8 +18,6 @@ import dev.schrammel.protego_parentis.model.Defaults
 import dev.schrammel.protego_parentis.model.InstallPolicy
 import dev.schrammel.protego_parentis.rules.GoalCoordinator
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
-import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.categoryBudgetMinutes
 import dev.schrammel.protego_parentis.ui.rules.categories
 import dev.schrammel.protego_parentis.ui.rules.contextRuleRuleStore
@@ -32,27 +30,11 @@ import java.time.ZoneId
 private const val SECONDS_PER_MINUTE = 60L
 
 /** The list of categories, with their limits and how many apps each holds. */
-class CategoriesActivity : ParentGatedActivity() {
-
-    private lateinit var target: RuleScope
-    private lateinit var column: LinearLayout
+class CategoriesActivity : RuleScopedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        column = contentColumn()
-        showColumn(column)
-    }
-
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.rules_categories_header)))
         column.addView(captionText(getString(R.string.rules_categories_hint)))

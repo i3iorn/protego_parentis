@@ -29,10 +29,37 @@ on top of it is `app-child`'s `sync` package (ntfy relay by default).
 yet, so device owner still comes from `adb shell dpm set-device-owner`.
 
 The UI is built in Kotlin: there is **no `res/layout/` directory at all**, and
-screens are one `Activity` subclass each under `app-child`'s `ui` package.
-Don't look for a layout to edit, and don't add one for a small change — follow
-the programmatic view construction already there. Only two locales ship
-(`en`, `sv`); see the localization invariant below.
+each screen is one `Activity` subclass — almost all under `app-child`'s `ui`
+package (the two provisioning-mode activities live in `setup`). Don't look for
+a layout to edit, and don't add one for a small change — follow the
+programmatic view construction in the existing `ui/View*.kt` helpers. Only two
+locales ship (`en`, `sv`); see the localization invariant below.
+
+Rule screens share `RuleScopedActivity`: it resolves the `RuleScope` and runs
+the family check, and each screen implements `prepare()` for what must exist
+before the column is shown and `render()` for the target's current state.
+Exceptions stay on `ParentGatedActivity` — the picker resolves after its list
+exists, the category editor replaces the whole column, and the goal and
+device-control screens edit no ruleset. Settings rows are built with
+`ViewSettings.kt`'s `switchSettingRow` / `fixedSettingRow`. `PinLock` and
+`RecoveryCode` store through `SaltedHashStore`; their KDF cost, validation and
+constant-time comparison stay with each owner.
+
+## Repetition that is deliberate
+
+Do not "deduplicate" these: each merge would make a later change worse.
+
+- The launcher icon pair (`ic_launcher` / `ic_launcher_round`) and the empty
+  module `AndroidManifest.xml` files are platform requirements.
+- Equal string or dimension *values* under distinct keys ("Save" on several
+  forms, `16dp` for different layout roles) are separate translation and layout
+  decisions that must be free to diverge.
+- `PolicyReplication*Test` suites repeat their scenarios on purpose, so a
+  failure names the record type and property. Their delegates already share
+  wiring through `PolicyRecordReplication`; the per-record field mapping is the
+  part a reader needs to see.
+- `build.gradle.kts` blocks stay per module; there is no convention plugin until
+  a third module needs the same block or the configuration itself changes.
 
 ## Build / test
 
@@ -159,7 +186,7 @@ on must bump both**, in the same PR, not a follow-up:
   ever compares this number and only ever moves forward) and Play rejects a
   repeat.
 - `versionName` — keep the cadence the file is already on. If it ends in
-  `-rcN`, increment N (`1.9.0-rc22` → `1.9.0-rc23`); if stable, bump the patch
+  `-rcN`, increment N (`1.9.0-rc26` → `1.9.0-rc27`); if stable, bump the patch
   component (`1.9.0` → `1.9.1`). Bump minor for a new user-facing feature. If
   unsure, match the last release: `git log -p -- app-child/build.gradle.kts`.
 
@@ -172,8 +199,8 @@ when a file outside `src/test/`, `docs/`, `.github/`, `.claude/`, `play/` or a
 Before tagging a release, check that `versionCode` is above the last
 release's.
 
-**The release tag must be `v` + `versionName`** — `v1.9.0-rc22`, not
-`1.9.0-rc22` and not `v1.9.0-rc22-release`. Obtainium and every other
+**The release tag must be `v` + `versionName`** — `v1.9.0-rc26`, not
+`1.9.0-rc26` and not `v1.9.0-rc26-release`. Obtainium and every other
 release-page updater compare the *tag* against the version Android reports for
 the installed copy, so a mismatched tag reads as "an update is available"
 forever. `release.yml` refuses a tag that does not match; the version-name

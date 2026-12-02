@@ -1,10 +1,8 @@
 package dev.schrammel.protego_parentis.security
 
 import android.content.Context
-import androidx.core.content.edit
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
@@ -29,10 +27,9 @@ import javax.crypto.spec.PBEKeySpec
  */
 class RecoveryCode(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+    private val stored = SaltedHashStore(context, FILE_NAME, KEY_SALT, KEY_HASH)
 
-    val isSet: Boolean get() = prefs.contains(KEY_HASH) && prefs.contains(KEY_SALT)
+    val isSet: Boolean get() = stored.isSet
 
     /**
      * Generates and stores a fresh code, replacing any previous one. Returns the
@@ -46,8 +43,8 @@ class RecoveryCode(context: Context) {
     }
 
     fun verify(code: String): Boolean {
-        val salt = prefs.getString(KEY_SALT, null)?.let(::decode) ?: return false
-        val expected = prefs.getString(KEY_HASH, null)?.let(::decode) ?: return false
+        val salt = stored.salt() ?: return false
+        val expected = stored.hash() ?: return false
         // Constant-time by construction — never short-circuits on the first
         // differing byte, the same guarantee the PIN's comparison carries.
         return MessageDigest.isEqual(of(code, salt), expected)
@@ -57,10 +54,7 @@ class RecoveryCode(context: Context) {
         require(code.length == CODE_LENGTH) { "recovery code must be $CODE_LENGTH characters" }
         require(code.all { it in ALPHABET }) { "recovery code is outside its alphabet" }
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
-        prefs.edit(commit = true) {
-            putString(KEY_SALT, encode(salt))
-            putString(KEY_HASH, encode(of(code, salt)))
-        }
+        stored.write(salt, of(code, salt))
     }
 
     private fun of(code: String, salt: ByteArray): ByteArray {
@@ -78,11 +72,6 @@ class RecoveryCode(context: Context) {
         )
         return SecretKeyFactory.getInstance(ALGORITHM).generateSecret(spec).encoded
     }
-
-    private fun encode(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
-
-    private fun decode(value: String): ByteArray? =
-        runCatching { Base64.getDecoder().decode(value) }.getOrNull()
 
     private companion object {
         const val FILE_NAME = "security"

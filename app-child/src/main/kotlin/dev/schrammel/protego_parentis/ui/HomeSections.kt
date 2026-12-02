@@ -400,7 +400,7 @@ internal fun iconFor(destination: HomeDestination): Int = when (destination) {
     HomeDestination.WEB_ACTIVITY -> R.drawable.ic_dest_web_activity
     HomeDestination.INBOX -> R.drawable.ic_dest_inbox
     HomeDestination.LOCK_NOW -> R.drawable.ic_dest_lock
-    HomeDestination.LOCATE -> R.drawable.ic_dest_locate
+    HomeDestination.LOCATE -> R.drawable.ic_dest_pin
     HomeDestination.CHAT -> R.drawable.ic_dest_chat
     HomeDestination.RULES -> R.drawable.ic_dest_rules
     HomeDestination.CONTEXT_RULES -> R.drawable.ic_dest_context_rules
@@ -413,7 +413,7 @@ internal fun iconFor(destination: HomeDestination): Int = when (destination) {
     HomeDestination.APP_LIMITS -> R.drawable.ic_dest_app_limits
     HomeDestination.APP_CONTROL -> R.drawable.ic_dest_app_control
     HomeDestination.WEB_FILTER -> R.drawable.ic_dest_web_filter
-    HomeDestination.PLACES -> R.drawable.ic_dest_places
+    HomeDestination.PLACES -> R.drawable.ic_dest_pin
     HomeDestination.ARRIVALS -> R.drawable.ic_dest_arrivals
     HomeDestination.NIGHTSCOUT -> R.drawable.ic_dest_nightscout
     HomeDestination.GOAL -> R.drawable.ic_dest_goal

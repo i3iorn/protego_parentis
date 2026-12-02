@@ -2,7 +2,6 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -15,7 +14,6 @@ import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.AutoApproval
 import dev.schrammel.protego_parentis.model.AutoApprovalWindow
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.autoApprovalRuleStore
 import dev.schrammel.protego_parentis.ui.rules.delete
@@ -35,32 +33,16 @@ import kotlin.time.Duration.Companion.minutes
  * apply is a rule about the child's phone, not an action on it, so it moves
  * with every other rule.
  */
-class AutoApprovalActivity : ParentGatedActivity() {
+class AutoApprovalActivity : RuleScopedActivity() {
     /**
      * Rule editing is a run of small changes: one PIN, then the whole visit.
      */
     override val keepsSessionPinned: Boolean = true
 
 
-    private lateinit var target: RuleScope
-    private lateinit var column: LinearLayout
-
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        column = contentColumn()
-        showColumn(column)
-    }
-
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.auto_title)))
         column.addView(bodyText(getString(R.string.auto_intro)))
@@ -120,10 +102,8 @@ class AutoApprovalActivity : ParentGatedActivity() {
 }
 
 /** Editing one standing answer, on whichever kind of phone edits [target]'s rules (#89). */
-class AutoApprovalEditActivity : ParentGatedActivity() {
+class AutoApprovalEditActivity : RuleScopedActivity() {
 
-    private lateinit var target: RuleScope
-    private lateinit var column: LinearLayout
     private lateinit var ruleId: String
     private lateinit var nameInput: EditText
     private var existing: AutoApproval? = null
@@ -135,10 +115,7 @@ class AutoApprovalEditActivity : ParentGatedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
+    override fun prepare() {
         ruleId = intent.getStringExtra(EXTRA_ID) ?: UUID.randomUUID().toString()
 
         val found = autoApprovalRuleStore(this, target).find(ruleId)
@@ -153,17 +130,9 @@ class AutoApprovalEditActivity : ParentGatedActivity() {
             hint = getString(R.string.auto_name_hint)
             setText(found?.name.orEmpty())
         }
-
-        column = contentColumn()
-        showColumn(column)
     }
 
-    override fun onGatedContentVisible() {
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(
             screenTitle(

@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
-import android.os.Bundle
 import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
@@ -26,7 +25,6 @@ import dev.schrammel.protego_parentis.model.PlaceRef
 import dev.schrammel.protego_parentis.rules.ContextRuleStore
 import dev.schrammel.protego_parentis.sync.SyncGraph
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.placeRuleStore
 import java.util.UUID
@@ -43,47 +41,30 @@ import java.util.UUID
  * [dev.schrammel.protego_parentis.sync.core.SyncMessageType.PLACE_CREATE_REQUESTED]
  * for the managed phone to actually create.
  */
-class PlacesActivity : ParentGatedActivity() {
+class PlacesActivity : RuleScopedActivity() {
     /**
      * Rule editing is a run of small changes: one PIN, then the whole visit.
      */
     override val keepsSessionPinned: Boolean = true
 
 
-    private lateinit var target: RuleScope
-    private lateinit var container: LinearLayout
-
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-
-        container = contentColumn()
-        showColumn(container)
-    }
-
-    override fun onGatedContentVisible() {
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
-        container.removeAllViews()
-        container.addView(
+    override fun render() {
+        column.removeAllViews()
+        column.addView(
             TextView(this).apply {
                 setText(R.string.places_title)
                 styleAs(R.style.TextAppearance_Dementor_Title)
             },
         )
-        container.addView(
+        column.addView(
             TextView(this).apply {
                 setText(R.string.places_explainer)
                 styleAs(R.style.TextAppearance_Dementor_Caption)
             },
         )
-        if (!canEdit) container.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
+        if (!canEdit) column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
 
         if (target.isOwnDevice) renderLocal() else renderRemote()
     }
@@ -95,7 +76,7 @@ class PlacesActivity : ParentGatedActivity() {
         val places = store.places
         val clampedIds = store.clampedPlaceIds
         if (places.isEmpty()) {
-            container.addView(
+            column.addView(
                 TextView(this).apply {
                     setText(R.string.places_none)
                     styleAs(R.style.TextAppearance_Dementor_Body)
@@ -104,7 +85,7 @@ class PlacesActivity : ParentGatedActivity() {
             )
         }
         addCollapsibleRows(
-            container,
+            column,
             places.map { place ->
                 LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -130,7 +111,7 @@ class PlacesActivity : ParentGatedActivity() {
         )
 
         if (canEdit) {
-            container.addView(
+            column.addView(
                 Button(this).apply {
                     setText(R.string.places_add_here)
                     layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -151,7 +132,7 @@ class PlacesActivity : ParentGatedActivity() {
                     }
                 },
             )
-            container.addView(
+            column.addView(
                 Button(this).apply {
                     setText(R.string.places_add_by_coordinates)
                     layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -347,7 +328,7 @@ class PlacesActivity : ParentGatedActivity() {
         val store = placeRuleStore(this, target)
         val refs = store.read()
         if (refs.isEmpty()) {
-            container.addView(
+            column.addView(
                 TextView(this).apply {
                     setText(R.string.places_none)
                     styleAs(R.style.TextAppearance_Dementor_Body)
@@ -356,7 +337,7 @@ class PlacesActivity : ParentGatedActivity() {
             )
         }
         addCollapsibleRows(
-            container,
+            column,
             refs.map { ref ->
                 TextView(this).apply {
                     text = getString(R.string.places_row, ref.name, ref.radiusMetres)
@@ -368,7 +349,7 @@ class PlacesActivity : ParentGatedActivity() {
         )
 
         if (canEdit) {
-            container.addView(
+            column.addView(
                 Button(this).apply {
                     setText(R.string.places_add_my_position)
                     layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -376,7 +357,7 @@ class PlacesActivity : ParentGatedActivity() {
                     setOnClickListener { addPositionRemotely() }
                 },
             )
-            container.addView(
+            column.addView(
                 Button(this).apply {
                     setText(R.string.places_add_by_coordinates)
                     layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)

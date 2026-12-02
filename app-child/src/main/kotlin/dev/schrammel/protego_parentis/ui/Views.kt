@@ -22,7 +22,8 @@ internal const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
  *
  * The pieces with a narrower job live in their own files next door — text in
  * [ViewText], buttons in [ViewButtons], navigation rows in [ViewNavigation],
- * dialogs in [ViewDialogs], inputs in [ViewInputs], and the dashboard banners in
+ * dialogs in [ViewDialogs], inputs in [ViewInputs], settings rows in
+ * [ViewSettings], and the dashboard banners in
  * [ViewBanners]. This file is what all of those are assembled on top of.
  */
 

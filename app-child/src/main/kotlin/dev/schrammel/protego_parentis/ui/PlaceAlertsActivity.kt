@@ -2,7 +2,6 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import dev.schrammel.protego_parentis.AppRegistry
@@ -10,7 +9,6 @@ import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.context.PlaceWatcher
 import dev.schrammel.protego_parentis.rules.ContextRuleStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.placeRuleStore
 
@@ -36,29 +34,17 @@ import dev.schrammel.protego_parentis.ui.rules.placeRuleStore
  * behaving the same by coincidence of always being reached on the managed
  * phone's own screen.
  */
-class PlaceAlertsActivity : ParentGatedActivity() {
+class PlaceAlertsActivity : RuleScopedActivity() {
 
-    private lateinit var target: RuleScope
     private lateinit var settings: ContextRuleStore
-    private lateinit var column: LinearLayout
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
+    override fun prepare() {
         settings = AppRegistry.childStores.contextRules
-        column = contentColumn()
-        showColumn(column)
     }
 
-    override fun onGatedContentVisible() {
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.rules_row_places_alerts)))
         column.addView(bodyText(getString(R.string.places_alerts_hint)))

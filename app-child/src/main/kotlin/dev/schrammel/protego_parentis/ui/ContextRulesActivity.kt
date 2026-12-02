@@ -2,7 +2,6 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -32,7 +31,6 @@ import dev.schrammel.protego_parentis.ui.rules.placeRuleStore
 import dev.schrammel.protego_parentis.ui.rules.policyRuleStore
 import dev.schrammel.protego_parentis.ui.rules.ruleGroups
 import dev.schrammel.protego_parentis.ui.rules.upsert
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleSection
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import java.time.DayOfWeek
@@ -62,10 +60,8 @@ import java.util.UUID
  * the wrong question entirely. Editing a remote child's rules skips that section
  * rather than showing a capability reading for the wrong device.
  */
-class ContextRulesActivity : ParentGatedActivity() {
+class ContextRulesActivity : RuleScopedActivity() {
 
-    private lateinit var target: RuleScope
-    private lateinit var container: LinearLayout
     private lateinit var listHolder: LinearLayout
 
     /** The text typed into the rules search field, empty when nothing is typed. */
@@ -76,18 +72,7 @@ class ContextRulesActivity : ParentGatedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        container = contentColumn()
-        showColumn(container)
-    }
-
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-        reload()
-    }
+    override fun render() = reload()
 
     /**
      * Re-reads the rules from the store and draws the screen. The switch on a
@@ -105,7 +90,7 @@ class ContextRulesActivity : ParentGatedActivity() {
                 Loaded(rules, places, capabilities, RuleVersionWarning.read(this))
             },
             onResult = { loaded ->
-                render(loaded.rules, loaded.places, loaded.capabilities, loaded.versions)
+                renderRules(loaded.rules, loaded.places, loaded.capabilities, loaded.versions)
             },
         )
     }
@@ -117,24 +102,24 @@ class ContextRulesActivity : ParentGatedActivity() {
         val versions: ContextRuleFormat.MixedVersions?,
     )
 
-    private fun render(
+    private fun renderRules(
         rules: List<ContextRule>,
         places: List<PlaceRef>,
         capabilities: ContextCapabilities?,
         versions: ContextRuleFormat.MixedVersions?,
     ) {
-        container.removeAllViews()
-        container.addView(screenTitle(getString(R.string.context_title)))
-        ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }?.let(container::addView)
+        column.removeAllViews()
+        column.addView(screenTitle(getString(R.string.context_title)))
+        ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }?.let(column::addView)
         // The "is this phone actually enforced?" answer, first: a parent who
         // cannot find it assumes the rules are doing something they are not.
-        if (target.isOwnDevice) container.addView(deviceStatusCard())
-        container.addView(caption(getString(R.string.context_explainer)))
-        if (!canEdit) container.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
+        if (target.isOwnDevice) column.addView(deviceStatusCard())
+        column.addView(caption(getString(R.string.context_explainer)))
+        if (!canEdit) column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
         // One line for "how much is set up", where the old screen had a flat
         // "Your rules" heading; the "About rules" explainer now rides on the
         // count (rules-UX phase B).
-        container.addView(summaryRow(rules))
+        column.addView(summaryRow(rules))
 
         // The daily limit is a rule like any other now, so it is drawn by the
         // same grouped list as everything else — its own group first, where a
@@ -144,7 +129,7 @@ class ContextRulesActivity : ParentGatedActivity() {
         // offers one.
         val dailyLimit = rules.firstOrNull { it.id == LocalPolicyStore.MIGRATED_DAILY_LIMIT_ID }
         if (dailyLimit == null && canEdit) {
-            container.addView(
+            column.addView(
                 navigationRow(
                     title = getString(R.string.context_daily_limit_add),
                     subtitle = getString(R.string.context_daily_limit_add_detail),
@@ -174,14 +159,14 @@ class ContextRulesActivity : ParentGatedActivity() {
         // part of the list they drive: a keystroke or a toggle rebuilds the
         // list below them and never the controls themselves, so typing never
         // steals the cursor — the same split AppLimitsActivity's rows use.
-        container.addView(searchField(hint = getString(R.string.rules_search_hint)) { searchQuery = it; renderList(rules, places) })
-        container.addView(sortToggle(rules, places))
+        column.addView(searchField(hint = getString(R.string.rules_search_hint)) { searchQuery = it; renderList(rules, places) })
+        column.addView(sortToggle(rules, places))
         listHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(listHolder)
+        column.addView(listHolder)
         renderList(rules, places)
 
         if (canEdit) {
-            container.addView(
+            column.addView(
                 Button(this).apply {
                     setText(R.string.context_add_rule)
                     layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -196,7 +181,7 @@ class ContextRulesActivity : ParentGatedActivity() {
         // Below the rules rather than above them: the rules are what this
         // screen is opened for, and places, the tutorial and sensor status are
         // the setup around them.
-        container.addView(
+        column.addView(
             Button(this).apply {
                 setText(R.string.context_manage_places)
                 layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -217,22 +202,22 @@ class ContextRulesActivity : ParentGatedActivity() {
 
         // What the sensors can read is only meaningful for this device's own.
         if (capabilities != null) {
-            container.addView(subHeading(getString(R.string.context_sources_header), R.style.TextAppearance_Dementor_Section))
-            container.addView(
+            column.addView(subHeading(getString(R.string.context_sources_header), R.style.TextAppearance_Dementor_Section))
+            column.addView(
                 caption(
                     getString(
                         if (capabilities.canReadLocation) R.string.context_wifi_ready else R.string.context_wifi_blocked,
                     ),
                 ),
             )
-            container.addView(
+            column.addView(
                 caption(
                     getString(
                         if (capabilities.canReadLocation) R.string.context_place_ready else R.string.context_place_blocked,
                     ),
                 ),
             )
-            container.addView(
+            column.addView(
                 caption(
                     getString(
                         if (capabilities.canReadNearbyDevices) {

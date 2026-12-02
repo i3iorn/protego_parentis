@@ -312,5 +312,4 @@ class PolicyReplicationContextRuleTest {
         assertEquals(listOf(v2Rule), ContextRuleStore(context).rules)
     }
 
-    private fun seededRandom() = kotlin.random.Random(42)
 }
