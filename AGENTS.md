@@ -186,7 +186,7 @@ on must bump both**, in the same PR, not a follow-up:
   ever compares this number and only ever moves forward) and Play rejects a
   repeat.
 - `versionName` — keep the cadence the file is already on. If it ends in
-  `-rcN`, increment N (`1.9.0-rc26` → `1.9.0-rc27`); if stable, bump the patch
+  `-rcN`, increment N (`1.9.0-rc27` → `1.9.0-rc28`); if stable, bump the patch
   component (`1.9.0` → `1.9.1`). Bump minor for a new user-facing feature. If
   unsure, match the last release: `git log -p -- app-child/build.gradle.kts`.
 
@@ -199,8 +199,8 @@ when a file outside `src/test/`, `docs/`, `.github/`, `.claude/`, `play/` or a
 Before tagging a release, check that `versionCode` is above the last
 release's.
 
-**The release tag must be `v` + `versionName`** — `v1.9.0-rc26`, not
-`1.9.0-rc26` and not `v1.9.0-rc26-release`. Obtainium and every other
+**The release tag must be `v` + `versionName`** — `v1.9.0-rc27`, not
+`1.9.0-rc27` and not `v1.9.0-rc27-release`. Obtainium and every other
 release-page updater compare the *tag* against the version Android reports for
 the installed copy, so a mismatched tag reads as "an update is available"
 forever. `release.yml` refuses a tag that does not match; the version-name
