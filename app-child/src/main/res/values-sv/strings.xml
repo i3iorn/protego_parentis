@@ -900,6 +900,7 @@
     <string name="devices_fingerprint">Fingeravtryck</string>
     <string name="devices_no_identity">Inte tillgängligt</string>
     <string name="devices_fingerprint_hint">Läs upp den här koden när du godkänner telefonen på en annan. Om koderna skiljer sig, godkänn inte.</string>
+    <string name="devices_version">Version</string>
     <string name="devices_rename_this">Byt namn på den här telefonen</string>
     <string name="devices_renamed">Namnet ändrat. De andra telefonerna ser det snart.</string>
     <string name="devices_waiting">Väntar på godkännande</string>
