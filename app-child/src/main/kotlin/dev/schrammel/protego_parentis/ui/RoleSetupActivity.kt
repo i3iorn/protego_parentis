@@ -7,6 +7,7 @@ import android.widget.Button
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.audit.Audit
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.security.DeviceRole
@@ -66,7 +67,7 @@ class RoleSetupActivity : DementorActivity() {
         super.onCreate(savedInstanceState)
         roles = RoleStore(this)
         pendingRole = savedInstanceState?.getString(STATE_PENDING_ROLE)
-            ?.let { stored -> DeviceRole.entries.firstOrNull { it.name == stored } }
+            ?.let { stored -> enumOrNull<DeviceRole>(stored) }
 
         val column = contentColumn()
         column.addView(stepIndicator(1))

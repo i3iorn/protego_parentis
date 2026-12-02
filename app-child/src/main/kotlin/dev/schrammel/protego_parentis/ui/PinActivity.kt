@@ -154,10 +154,18 @@ class PinActivity : DementorActivity() {
                     // passed to its constructor below — same reason as
                     // verify()'s own doc comment for taking the commit off it.
                     verifying = true
-                    Background.load(this@PinActivity, { verifier.recordBiometricSuccess() }) {
-                        verifying = false
-                        succeed()
-                    }
+                    Background.load(
+                        this@PinActivity,
+                        { verifier.recordBiometricSuccess() },
+                        onResult = {
+                            verifying = false
+                            succeed()
+                        },
+                        onError = {
+                            verifying = false
+                            toast(getString(R.string.pin_check_failed))
+                        },
+                    )
                 }
 
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
@@ -366,9 +374,17 @@ class PinActivity : DementorActivity() {
         val handler = PinRecoveryHandler(this)
         val nonce = handler.newNonce()
         PinRecoveryStore(this).saveOpenRequest(nonce, Instant.now())
-        Background.load(this, { SyncGraph.get(this).publishPinRecoveryRequest(nonce) }) {
-            toast(getString(R.string.pin_recovery_requested))
-        }
+        Background.load(
+            this,
+            { SyncGraph.get(this).publishPinRecoveryRequest(nonce) },
+            onResult = { _ ->
+                toast(getString(R.string.pin_recovery_requested))
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
     }
 
     // Leaving recovery mode is the system Back gesture: the activity finishes,
@@ -388,29 +404,45 @@ class PinActivity : DementorActivity() {
      */
     private fun verifyRecoveryCode(entered: String) {
         verifying = true
-        Background.load(this, { recoveryCode.verify(entered) }) { matched ->
-            verifying = false
-            when {
-                matched -> Background.load(this, {
-                    recoveryAttempts.recordSuccess()
-                    Diagnostics.record(this, DiagnosticEvent.RECOVERY_UNLOCKED)
-                    Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_USED)
-                }) {
-                    succeed()
-                }
+        Background.load(
+            this,
+            { recoveryCode.verify(entered) },
+            onResult = { matched ->
+                verifying = false
+                when {
+                    matched -> Background.load(
+                        this,
+                        {
+                            recoveryAttempts.recordSuccess()
+                            Diagnostics.record(this, DiagnosticEvent.RECOVERY_UNLOCKED)
+                            Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_USED)
+                        },
+                        onResult = {
+                            succeed()
+                        },
+                    )
 
-                else -> {
-                    Background.load(this, {
-                        recoveryAttempts.recordFailure()
-                        Diagnostics.record(this, DiagnosticEvent.RECOVERY_ATTEMPT_FAILED)
-                    }) {
-                        if (!rejectWhileRecoveryLockedOut()) {
-                            toast(getString(R.string.recovery_wrong))
-                        }
+                    else -> {
+                        Background.load(
+                            this,
+                            {
+                                recoveryAttempts.recordFailure()
+                                Diagnostics.record(this, DiagnosticEvent.RECOVERY_ATTEMPT_FAILED)
+                            },
+                            onResult = {
+                                if (!rejectWhileRecoveryLockedOut()) {
+                                    toast(getString(R.string.recovery_wrong))
+                                }
+                            },
+                        )
                     }
                 }
-            }
-        }
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
     }
 
     /** True when the recovery counter's own lockout is in force, having said how long is left. */
@@ -438,13 +470,21 @@ class PinActivity : DementorActivity() {
      */
     private fun verify(entered: String, onChecked: (Boolean) -> Unit) {
         verifying = true
-        Background.load(this, { verifier.verify(entered) }) { matched ->
-            verifying = false
-            if (!matched) {
-                if (!rejectWhileLockedOut()) toast(getString(R.string.pin_wrong))
-            }
-            onChecked(matched)
-        }
+        Background.load(
+            this,
+            { verifier.verify(entered) },
+            onResult = { matched ->
+                verifying = false
+                if (!matched) {
+                    if (!rejectWhileLockedOut()) toast(getString(R.string.pin_wrong))
+                }
+                onChecked(matched)
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
     }
 
     private fun chooseNew(entered: String) {
@@ -489,13 +529,18 @@ class PinActivity : DementorActivity() {
                 // here and nothing on the phone can produce it again.
                 recoveryCode.rotate()
             },
-        ) { shown ->
-            verifying = false
-            if (replacingExistingPin) {
-                Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_CHANGED)
-            }
-            showRecoveryCodeDialog(shown)
-        }
+            onResult = { shown ->
+                verifying = false
+                if (replacingExistingPin) {
+                    Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_CHANGED)
+                }
+                showRecoveryCodeDialog(shown)
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
     }
 
     /**

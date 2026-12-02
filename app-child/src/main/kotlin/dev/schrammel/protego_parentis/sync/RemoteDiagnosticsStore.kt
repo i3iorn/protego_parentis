@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.instantOrNull
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import java.time.Instant
 
@@ -34,7 +35,7 @@ class RemoteDiagnosticsStore(context: Context) {
 
     /** Null until this phone has ever heard back from [childId]. */
     fun receivedAt(childId: DeviceId): Instant? =
-        prefs.getLong(KEY_RECEIVED_AT_PREFIX + childId.value, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        prefs.instantOrNull(KEY_RECEIVED_AT_PREFIX + childId.value)
 
     private companion object {
         const val FILE_NAME = "remote_diagnostics"

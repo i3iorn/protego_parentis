@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.ui
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
@@ -8,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.annotation.StyleRes
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.ui.rules.RuleWriteKind
@@ -90,6 +92,30 @@ internal fun Activity.sectionHeader(text: String): TextView = TextView(this).app
     isAccessibilityHeading = true
     styleAs(R.style.TextAppearance_Dementor_Section)
     setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_sm))
+}
+
+/**
+ * A heading inside a screen's own flow, tighter than [sectionHeader] because it
+ * belongs to the block below it rather than opening a new section.
+ *
+ * The rule editor, the requests screen and the schedules screen each rebuilt
+ * this identical view by hand. They may choose a different type appearance, but
+ * the padding and the accessibility heading are the same decision every time.
+ */
+internal fun Activity.subHeading(
+    text: String,
+    @StyleRes appearance: Int = R.style.TextAppearance_Dementor_Section,
+): TextView = TextView(this).apply {
+    this.text = text
+    isAccessibilityHeading = true
+    styleAs(appearance)
+    setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_xxs))
+}
+
+/** The headline of a card, as opposed to [bodyText]'s supporting line. */
+internal fun Context.subtitleText(text: String): TextView = TextView(this).apply {
+    this.text = text
+    styleAs(R.style.TextAppearance_Dementor_Subtitle)
 }
 
 internal fun Activity.bodyText(text: String): TextView = TextView(this).apply {

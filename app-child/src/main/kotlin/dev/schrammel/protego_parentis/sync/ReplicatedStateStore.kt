@@ -103,7 +103,7 @@ class ReplicatedStateStore(context: Context) {
             .filterValues { !it.isTombstone }
             .keys
             .filter { it.startsWith(root) }
-            .mapNotNull { it.removePrefix(root).substringBefore(ReplicationRules.SEPARATOR).takeIf(String::isNotEmpty) }
+            .mapNotNull { StateShards.sectionOf(it.removePrefix(root)).takeIf(String::isNotEmpty) }
             .toSet()
     }
 

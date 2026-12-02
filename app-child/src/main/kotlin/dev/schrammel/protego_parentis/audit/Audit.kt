@@ -3,6 +3,7 @@ package dev.schrammel.protego_parentis.audit
 import android.content.Context
 import androidx.core.content.edit
 import dev.schrammel.protego_parentis.audit.Audit.check
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.audit.Audit.checkFamily
 import dev.schrammel.protego_parentis.audit.Audit.entries
 import dev.schrammel.protego_parentis.audit.Audit.record
@@ -174,9 +175,9 @@ object Audit {
                 AuditEntry(
                     id = entry.id,
                     at = entry.at,
-                    actor = AuditActor.entries.firstOrNull { it.name == entry.actor }
+                    actor = enumOrNull<AuditActor>(entry.actor)
                         ?: return@mapNotNull null,
-                    action = AuditAction.entries.firstOrNull { it.name == entry.action }
+                    action = enumOrNull<AuditAction>(entry.action)
                         ?: return@mapNotNull null,
                     subject = entry.subject,
                     before = entry.before,
@@ -288,8 +289,8 @@ object Audit {
      * for, [ReplicatedAuditEntry.entryId] and [ReplicatedAuditEntry.atMillis].
      */
     private fun rebuild(entry: ReplicatedAuditEntry): AuditEntry? {
-        val actor = AuditActor.entries.firstOrNull { it.name == entry.actor } ?: return null
-        val action = AuditAction.entries.firstOrNull { it.name == entry.action } ?: return null
+        val actor = enumOrNull<AuditActor>(entry.actor) ?: return null
+        val action = enumOrNull<AuditAction>(entry.action) ?: return null
         return AuditEntry(
             id = entry.entryId ?: return null,
             at = Instant.ofEpochMilli(entry.atMillis ?: return null),

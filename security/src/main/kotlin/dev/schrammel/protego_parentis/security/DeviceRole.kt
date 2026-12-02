@@ -50,8 +50,20 @@ class RoleStore(context: Context) {
     val isParent: Boolean
         get() = role == DeviceRole.PARENT
 
+    /**
+     * Stores the role for good.
+     *
+     * The role is the one fact this flow exists to produce, and the only one
+     * everything downstream reads back, so it is written synchronously. Every
+     * other write on this path — the PIN, the recovery code — commits by design
+     * for the same reason: a crash between the in-memory map and the file must
+     * not be able to turn a finished setup back into a half-finished one. An
+     * uncommitted edit here would let exactly that happen, and the symptom is
+     * distinctive: the PIN is set, the phone restarts, and the role question is
+     * back on screen as though nobody had ever answered it.
+     */
     fun choose(role: DeviceRole) {
-        prefs.edit { putString(KEY_ROLE, role.name) }
+        prefs.edit(commit = true) { putString(KEY_ROLE, role.name) }
     }
 
     private companion object {

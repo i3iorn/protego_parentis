@@ -16,6 +16,8 @@ class FamilyExportTest {
         relayUsername: String = "",
         relayPassword: String = "",
         deviceName: String = "Pixel 7",
+        glucoseBaseUrl: String = "",
+        glucoseToken: String = "",
     ) = FamilyExport(
         token = FamilyToken(TransportKind.NTFY, "https://ntfy.example.org", "dementor-abc123"),
         passphrase = FAMILY_PASSPHRASE,
@@ -23,6 +25,8 @@ class FamilyExportTest {
         relayUsername = relayUsername,
         relayPassword = relayPassword,
         deviceName = deviceName,
+        glucoseBaseUrl = glucoseBaseUrl,
+        glucoseToken = glucoseToken,
     )
 
     @Test
@@ -118,6 +122,7 @@ class FamilyExportTest {
             "dementor-abc123",
             "short",
             "", "", "", "",
+            "", "",
         ).joinToString("\u001F")
         val saltText = "AAAAAAAAAAAAAAAAAAAAAA"
         val sealed = MessageCrypto.seal(
@@ -125,6 +130,28 @@ class FamilyExportTest {
             weak,
         )
 
-        assertNull(FamilyExports.open("DEP1:$saltText:$sealed", EXPORT_PASSPHRASE))
+        assertNull(FamilyExports.open("DEP2:$saltText:$sealed", EXPORT_PASSPHRASE))
+    }
+
+    @Test
+    fun `a glucose entry rides along and re-seals with the device key`() {
+        val withGlucose = export(
+            glucoseBaseUrl = "https://api.nightscout.example.org",
+            glucoseToken = "glucose-token",
+        )
+
+        assertEquals(
+            withGlucose,
+            FamilyExports.open(FamilyExports.seal(withGlucose, EXPORT_PASSPHRASE), EXPORT_PASSPHRASE),
+        )
+    }
+
+    @Test
+    fun `a device with no glucose config exports empty glucose fields`() {
+        val without = export()
+
+        assertEquals("", without.glucoseBaseUrl)
+        assertEquals("", without.glucoseToken)
+        assertEquals(without, FamilyExports.open(FamilyExports.seal(without, EXPORT_PASSPHRASE), EXPORT_PASSPHRASE))
     }
 }

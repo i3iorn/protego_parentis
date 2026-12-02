@@ -1,14 +1,13 @@
 package dev.schrammel.protego_parentis.sync
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Base64
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import dev.schrammel.protego_parentis.AppRegistry
@@ -161,14 +160,7 @@ class RealtimeSyncService : Service() {
             // silently dead connection is noticed rather than blocking forever.
             readTimeout = READ_TIMEOUT_MILLIS
             instanceFollowRedirects = false
-            when (settings.credentials) {
-                is NtfyCredentials.Token -> setRequestProperty("Authorization", "Bearer ${settings.credentials.token}")
-                is NtfyCredentials.Basic -> {
-                    val value = Base64.encodeToString("${settings.credentials.username}:${settings.credentials.password}".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                    setRequestProperty("Authorization", "Basic $value")
-                }
-                is NtfyCredentials.None -> Unit
-            }
+            settings.credentials.authorizationHeader()?.let { setRequestProperty("Authorization", it) }
         }
         currentConnection = connection
         try {
@@ -202,15 +194,14 @@ class RealtimeSyncService : Service() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.realtime_channel_name),
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = getString(R.string.realtime_channel_description)
+        ensureNotificationChannel(
+            id = CHANNEL_ID,
+            name = R.string.realtime_channel_name,
+            description = R.string.realtime_channel_description,
+            importance = NotificationManager.IMPORTANCE_LOW,
+        ) {
             setShowBadge(false)
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun buildNotification() = NotificationCompat.Builder(this, CHANNEL_ID)

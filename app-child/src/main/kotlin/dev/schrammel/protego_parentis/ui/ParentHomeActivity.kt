@@ -445,7 +445,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
      */
     private fun reachable(): Boolean {
         if (sync.settings().isUsable) return true
-        Toast.makeText(this, R.string.parent_not_connected_action, Toast.LENGTH_LONG).show()
+        toast(R.string.parent_not_connected_action, Toast.LENGTH_LONG)
         return false
     }
 

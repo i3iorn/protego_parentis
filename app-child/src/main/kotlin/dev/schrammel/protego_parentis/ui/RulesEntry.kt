@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.LinearLayout
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
@@ -106,7 +107,7 @@ class RulesetPickerActivity : ParentRoleActivity() {
 
     override fun onParentPhoneReady(savedInstanceState: Bundle?) {
         destination = intent.getStringExtra(EXTRA_DESTINATION)?.let { name ->
-            HomeDestination.entries.firstOrNull { it.name == name }
+            enumOrNull<HomeDestination>(name)
         }
         column = contentColumn()
         showColumn(column)

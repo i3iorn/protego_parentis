@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.instantOrNull
+import dev.schrammel.protego_parentis.putInstant
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -86,12 +88,11 @@ class DailySummaryStore(context: Context) {
             )
         }
 
-    private fun lastHeardAt(): Instant? =
-        prefs.getLong(KEY_AT, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+    private fun lastHeardAt(): Instant? = prefs.instantOrNull(KEY_AT)
 
     /** Notes that fresh telemetry landed, for the "as of" line on the dashboard. */
     fun markHeard(at: Instant = Instant.now()) {
-        prefs.edit { putLong(KEY_AT, at.toEpochMilli()) }
+        prefs.edit { putInstant(KEY_AT, at) }
     }
 
     /** Forgets what this phone was told, when it leaves the family. */

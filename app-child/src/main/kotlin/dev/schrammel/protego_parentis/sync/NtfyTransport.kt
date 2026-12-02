@@ -261,14 +261,8 @@ class NtfyTransport(
          * drops. Pulled out of [open] so a test can pin the mapping without
          * opening a socket.
          */
-        internal fun authorizationHeader(credentials: NtfyCredentials): String? = when (credentials) {
-            is NtfyCredentials.Token -> "Bearer ${credentials.token}"
-            is NtfyCredentials.Basic ->
-                "Basic " + java.util.Base64.getEncoder().encodeToString(
-                    "${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8),
-                )
-            is NtfyCredentials.None -> null
-        }
+        internal fun authorizationHeader(credentials: NtfyCredentials): String? =
+            credentials.authorizationHeader()
 
         val TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(15).toInt()
 

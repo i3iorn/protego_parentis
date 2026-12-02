@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.instantOrNull
+import dev.schrammel.protego_parentis.putInstant
 import java.time.Instant
 
 /**
@@ -24,13 +26,13 @@ class SosStore(context: Context) {
     val isActive: Boolean get() = raisedAt != null
 
     val raisedAt: Instant?
-        get() = prefs.getLong(KEY_RAISED_AT, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        get() = prefs.instantOrNull(KEY_RAISED_AT)
 
     /** When the parents were last told. Drives the repeat, so it survives a restart. */
     var lastSentAt: Instant?
-        get() = prefs.getLong(KEY_LAST_SENT, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        get() = prefs.instantOrNull(KEY_LAST_SENT)
         set(value) = prefs.edit {
-            if (value == null) remove(KEY_LAST_SENT) else putLong(KEY_LAST_SENT, value.toEpochMilli())
+            putInstant(KEY_LAST_SENT, value)
         }
 
     /**

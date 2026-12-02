@@ -357,10 +357,7 @@ class FamilyDevicesActivity : ParentGatedActivity() {
             hint = getString(R.string.devices_name_hint)
             setText(device.name)
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        val content = dialogColumn {
             addView(
                 captionText(
                     getString(
@@ -408,10 +405,7 @@ class FamilyDevicesActivity : ParentGatedActivity() {
      * here would only ever apply to this phone's roster.
      */
     private fun confirmEnrolChild(device: PendingDevice) {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        val content = dialogColumn {
             addView(captionText(getString(R.string.devices_enrol_child_body, device.id.value)))
         }
 

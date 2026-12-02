@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.AutoApproval
 import dev.schrammel.protego_parentis.model.AutoApprovalWindow
 import dev.schrammel.protego_parentis.rules.AutoApprovalStore
@@ -60,7 +61,7 @@ internal class AutoApprovalReplication(context: Context) {
                     enabled = fields[FIELD_AUTO_ENABLED]?.toBooleanStrictOrNull() ?: true,
                     maxAmount = minutes.minutes,
                     maxPerWindow = count,
-                    window = AutoApprovalWindow.entries.firstOrNull { it.name == fields[FIELD_AUTO_WINDOW] }
+                    window = enumOrNull<AutoApprovalWindow>(fields[FIELD_AUTO_WINDOW])
                         ?: AutoApprovalWindow.WEEK,
                 )
             }.getOrNull()

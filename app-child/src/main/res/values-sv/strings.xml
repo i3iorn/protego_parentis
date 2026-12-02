@@ -583,6 +583,7 @@
     <string name="pin_hint">PIN-kod</string>
     <string name="pin_continue">Fortsätt</string>
     <string name="pin_wrong">Fel PIN-kod.</string>
+    <string name="pin_check_failed">Kunde inte kontrollera PIN-koden. Försök igen i ett ögonblick.</string>
     <plurals name="pin_locked_out">
         <item quantity="one">För många fel. Vänta %d sekund.</item>
         <item quantity="other">För många fel. Vänta %d sekunder.</item>

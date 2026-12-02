@@ -1,5 +1,6 @@
 package dev.schrammel.protego_parentis.rules
 
+import dev.schrammel.protego_parentis.decodeJsonArray
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,12 +58,6 @@ data class StoredCategory(
             JSONArray(categories.map(StoredCategory::toJson)).toString()
 
         /** Skips anything malformed rather than losing every category to one bad row. */
-        fun listFromJson(raw: String?): List<StoredCategory> {
-            if (raw.isNullOrBlank()) return emptyList()
-            val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-            return (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let(::fromJson)
-            }
-        }
+        fun listFromJson(raw: String?): List<StoredCategory> = decodeJsonArray(raw, ::fromJson)
     }
 }

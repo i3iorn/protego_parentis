@@ -38,7 +38,20 @@ object Background {
      * thread — but only if [activity] is still alive. Delivering into a finished
      * activity is a crash at worst and a leak at best.
      */
-    fun <T> load(activity: Activity, work: () -> T, onResult: (T) -> Unit) {
+    fun <T> load(
+        activity: Activity,
+        work: () -> T,
+        onResult: (T) -> Unit,
+        /**
+         * Called on the main thread when [work] throws, so a screen that holds a
+         * latch across [load] (a button that is disabled while checking) can
+         * release it and tell the user what went wrong instead of being left
+         * permanently unresponsive. Optional, and a no-op by default: the many
+         * callers whose screens have no latch still just get the log line and
+         * the diagnostic event.
+         */
+        onError: (Throwable) -> Unit = {},
+    ) {
         worker.execute {
             val result = runCatching(work)
             main.post {
@@ -51,6 +64,7 @@ object Background {
                     // no log line is the hardest kind of fault to be told about,
                     // because whoever is looking at it has nothing to report.
                     .onFailure { failure ->
+                        onError(failure)
                         Log.w(TAG, "Background work failed", failure)
                         Diagnostics.record(activity, DiagnosticEvent.SCREEN_LOAD_FAILED)
                     }

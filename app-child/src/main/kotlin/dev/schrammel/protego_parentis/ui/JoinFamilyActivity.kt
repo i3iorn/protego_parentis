@@ -21,6 +21,7 @@ import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.Passphrases
 import dev.schrammel.protego_parentis.security.DeviceRole
+import dev.schrammel.protego_parentis.glucose.NightscoutStore
 import dev.schrammel.protego_parentis.security.PinLock
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.NtfyCredentials
@@ -474,6 +475,8 @@ class JoinFamilyActivity : ParentGatedActivity() {
                         relayToken = (settings.credentials as? NtfyCredentials.Token)?.token.orEmpty(),
                         relayUsername = (settings.credentials as? NtfyCredentials.Basic)?.username.orEmpty(),
                         relayPassword = (settings.credentials as? NtfyCredentials.Basic)?.password.orEmpty(),
+                        glucoseBaseUrl = NightscoutStore(this).baseUrl.orEmpty(),
+                        glucoseToken = NightscoutStore(this).token().orEmpty(),
                     ),
                     passphrase,
                 )
@@ -498,11 +501,7 @@ class JoinFamilyActivity : ParentGatedActivity() {
                 stream.write(envelope.toByteArray(Charsets.UTF_8))
             } ?: throw IllegalStateException("no stream")
         }.isSuccess
-        Toast.makeText(
-            this,
-            if (written) R.string.export_done else R.string.export_file_error,
-            Toast.LENGTH_LONG,
-        ).show()
+        toast(if (written) R.string.export_done else R.string.export_file_error, Toast.LENGTH_LONG)
     }
 
     // ---------- restore ----------
@@ -569,6 +568,15 @@ class JoinFamilyActivity : ParentGatedActivity() {
             password = export.relayPassword.takeIf { it.isNotBlank() },
         )
         export.deviceName.trim().takeIf { it.isNotBlank() }?.let { config.deviceName = it }
+        // The glucose entry is sealed with the device key on this phone, so it
+        // cannot simply be restored — the token has to come from the export and
+        // be re-sealed here. An empty pair means the old phone had none.
+        val glucose = NightscoutStore(this)
+        if (export.glucoseBaseUrl.isNotBlank() && export.glucoseToken.isNotBlank()) {
+            glucose.save(export.glucoseBaseUrl, export.glucoseToken)
+        } else {
+            glucose.clear()
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -578,7 +586,7 @@ class JoinFamilyActivity : ParentGatedActivity() {
         sync.announceSelf(force = true)
         RealtimeSyncService.start(this)
         reachabilityWarning = null
-        Toast.makeText(this, R.string.restore_done, Toast.LENGTH_LONG).show()
+        toast(R.string.restore_done, Toast.LENGTH_LONG)
         render()
     }
 
@@ -621,7 +629,7 @@ class JoinFamilyActivity : ParentGatedActivity() {
         passphraseInput.transformationMethod = null
         passphraseInput.setText(Passphrases.suggest())
         passphraseInput.setSelection(passphraseInput.text.length)
-        Toast.makeText(this, R.string.join_suggested_note, Toast.LENGTH_LONG).show()
+        toast(R.string.join_suggested_note, Toast.LENGTH_LONG)
     }
 
     /**
@@ -718,7 +726,7 @@ class JoinFamilyActivity : ParentGatedActivity() {
         sync.announceSelf(force = true)
         // Start streaming so messages land as soon as they are published.
         RealtimeSyncService.start(this)
-        Toast.makeText(this, R.string.join_done, Toast.LENGTH_LONG).show()
+        toast(R.string.join_done, Toast.LENGTH_LONG)
         reachabilityWarning = null
         render()
 

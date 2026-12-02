@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.enforcement
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -30,34 +30,26 @@ class RequestNotifier(context: Context) {
     private val preferences = NotificationPreferences(appContext)
 
     init {
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_INCOMING,
-                appContext.getString(R.string.request_channel_incoming_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.request_channel_incoming_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_INCOMING,
+            name = R.string.request_channel_incoming_name,
+            description = R.string.request_channel_incoming_description,
+            importance = NotificationManager.IMPORTANCE_HIGH,
         )
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_SOS,
-                appContext.getString(R.string.sos_channel_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.sos_channel_description)
-                enableVibration(true)
-                setBypassDnd(true)
-            },
-        )
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_DECISION,
-                appContext.getString(R.string.request_channel_decision_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
-                description = appContext.getString(R.string.request_channel_decision_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_SOS,
+            name = R.string.sos_channel_name,
+            description = R.string.sos_channel_description,
+            importance = NotificationManager.IMPORTANCE_HIGH,
+        ) {
+            enableVibration(true)
+            setBypassDnd(true)
+        }
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_DECISION,
+            name = R.string.request_channel_decision_name,
+            description = R.string.request_channel_decision_description,
+            importance = NotificationManager.IMPORTANCE_DEFAULT,
         )
     }
 

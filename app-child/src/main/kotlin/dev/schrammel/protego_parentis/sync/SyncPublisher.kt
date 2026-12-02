@@ -116,6 +116,11 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
         // save() ignores a blank passphrase on purpose, so leaving has to say so
         // explicitly or the family's key stays on a phone that has left it.
         config.forgetPassphrase()
+        // Same for the relay sign-in. It is sealed, but it is not family data
+        // that is being protected from leaking to a stranger — it is the one
+        // piece of what the family handed over that could still be replayed at
+        // the old server after this phone has walked away.
+        config.forgetCredentials()
         // And everything the family told us. Clearing the connection alone left a
         // parent's phone holding the child's last position, their recent arrivals
         // and the sites they had reached — a dossier on a phone that had walked

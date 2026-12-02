@@ -63,8 +63,7 @@ class SosActivity : DementorActivity() {
             column.addView(
                 card {
                     addView(
-                        bodyText(getString(R.string.sos_active))
-                            .styleAs(R.style.TextAppearance_Dementor_Subtitle),
+                        subtitleText(getString(R.string.sos_active)),
                     )
                     addView(captionText(getString(R.string.sos_active_body)))
                 },

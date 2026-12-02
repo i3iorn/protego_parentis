@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
 import dev.schrammel.protego_parentis.model.Condition
 import dev.schrammel.protego_parentis.model.ContextRule
 import dev.schrammel.protego_parentis.model.Place
@@ -114,42 +115,30 @@ class ContextRuleStore(context: Context) {
             },
         ).toString()
 
-    private fun decodePlaces(raw: String?): List<Place> {
-        val array = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull()
-            ?: return emptyList()
-
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            runCatching {
-                Place(
-                    id = PlaceId(json.optString(KEY_ID)),
-                    name = json.optString(KEY_NAME),
-                    latitude = json.optDouble(KEY_LAT),
-                    longitude = json.optDouble(KEY_LON),
-                    // Clamped up, never rejected: a radius saved under an
-                    // earlier, smaller MINIMUM_RADIUS_METRES must still
-                    // decode, or raising the floor would silently drop every
-                    // place that predates it — see clampedPlaceIds.
-                    radiusMetres = maxOf(
-                        json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES),
-                        Place.MINIMUM_RADIUS_METRES,
-                    ),
-                )
-            }.getOrNull()
-        }
+    private fun decodePlaces(raw: String?): List<Place> = decodeJsonArray(raw) { json ->
+        runCatching {
+            Place(
+                id = PlaceId(json.optString(KEY_ID)),
+                name = json.optString(KEY_NAME),
+                latitude = json.optDouble(KEY_LAT),
+                longitude = json.optDouble(KEY_LON),
+                // Clamped up, never rejected: a radius saved under an
+                // earlier, smaller MINIMUM_RADIUS_METRES must still
+                // decode, or raising the floor would silently drop every
+                // place that predates it — see clampedPlaceIds.
+                radiusMetres = maxOf(
+                    json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES),
+                    Place.MINIMUM_RADIUS_METRES,
+                ),
+            )
+        }.getOrNull()
     }
 
-    private fun clampedPlaceIds(raw: String?): Set<PlaceId> {
-        val array = runCatching { JSONArray(raw ?: return emptySet()) }.getOrNull()
-            ?: return emptySet()
-
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val storedRadius = json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES)
-            PlaceId(id).takeIf { storedRadius < Place.MINIMUM_RADIUS_METRES }
-        }.toSet()
-    }
+    private fun clampedPlaceIds(raw: String?): Set<PlaceId> = decodeJsonArray(raw) { json ->
+        val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return@decodeJsonArray null
+        val storedRadius = json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES)
+        PlaceId(id).takeIf { storedRadius < Place.MINIMUM_RADIUS_METRES }
+    }.toSet()
 
     companion object {
 
@@ -176,14 +165,8 @@ class ContextRuleStore(context: Context) {
             }
         ).toString()
 
-    internal fun decodeRules(raw: String?): List<ContextRule> {
-        val array = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull()
-            ?: return emptyList()
-
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            runCatching { decodeRule(json) }.getOrNull()
-        }
+    internal fun decodeRules(raw: String?): List<ContextRule> = decodeJsonArray(raw) { json ->
+        runCatching { decodeRule(json) }.getOrNull()
     }
 
     /**

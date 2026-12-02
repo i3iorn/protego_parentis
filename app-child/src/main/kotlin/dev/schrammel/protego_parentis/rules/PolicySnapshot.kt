@@ -1,5 +1,6 @@
 package dev.schrammel.protego_parentis.rules
 
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.BrowserPolicy
 import dev.schrammel.protego_parentis.model.DailyGoal
 import dev.schrammel.protego_parentis.model.InstallPolicy
@@ -243,6 +244,6 @@ fun LocalPolicyStore.applySnapshot(snapshot: PolicySnapshot) = atomically {
         effectiveFrom = LocalDate.now(),
     )
     disabledFeatures = snapshot.disabledFeatures
-        .mapNotNull { name -> Feature.entries.firstOrNull { it.name == name } }
+        .mapNotNull { name -> enumOrNull<Feature>(name) }
         .toSet()
 }

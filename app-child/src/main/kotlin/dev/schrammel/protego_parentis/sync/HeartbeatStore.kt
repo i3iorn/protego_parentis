@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.instantOrNull
 import dev.schrammel.protego_parentis.model.Heartbeat
 import java.time.Instant
 
@@ -73,7 +74,7 @@ class HeartbeatStore(context: Context) {
 
     /** When the phone last said it was switching off, if it did. */
     val stoppedAt: Instant?
-        get() = prefs.getLong(KEY_STOPPED_AT, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        get() = prefs.instantOrNull(KEY_STOPPED_AT)
 
     /**
      * Whether the last thing heard was a shutdown.

@@ -213,7 +213,7 @@ class ContextRulesActivity : ParentGatedActivity() {
 
         // What the sensors can read is only meaningful for this device's own.
         if (capabilities != null) {
-            container.addView(title(getString(R.string.context_sources_header), R.style.TextAppearance_Dementor_Section))
+            container.addView(subHeading(getString(R.string.context_sources_header), R.style.TextAppearance_Dementor_Section))
             container.addView(
                 caption(
                     getString(
@@ -344,7 +344,7 @@ class ContextRulesActivity : ParentGatedActivity() {
                 // so these arrive off, named, and with the times a parent would
                 // have typed anyway, leaving the decision where it belongs.
                 listHolder.addView(
-                    title(getString(R.string.schedules_starters_header), R.style.TextAppearance_Dementor_Section),
+                    subHeading(getString(R.string.schedules_starters_header), R.style.TextAppearance_Dementor_Section),
                 )
                 listHolder.addView(caption(getString(R.string.schedules_starters_hint)))
                 listHolder.addView(group(STARTERS.map(::starterRow)))
@@ -439,7 +439,7 @@ class ContextRulesActivity : ParentGatedActivity() {
      * rows; every other section is just its name.
      */
     private fun sectionHeading(section: RuleSection): View {
-        val label = title(getString(sectionLabel(section)), R.style.TextAppearance_Dementor_Section)
+        val label = subHeading(getString(sectionLabel(section)), R.style.TextAppearance_Dementor_Section)
         return if (section == RuleSection.DAILY_LIMIT) {
             headingWithInfo(
                 label,
@@ -459,19 +459,6 @@ class ContextRulesActivity : ParentGatedActivity() {
         RuleSection.HEALTH -> R.string.rules_section_health
         RuleSection.OTHER -> R.string.rules_section_other
         RuleSection.PAUSED -> R.string.rules_section_paused
-    }
-
-    /**
-     * A title or section heading on this screen. Marked as an accessibility
-     * heading so TalkBack's heading navigation can jump between the parts of a
-     * long list, the same way [screenTitle] and [sectionHeader] do elsewhere
-     * (rules-UX phase F).
-     */
-    private fun title(text: String, appearance: Int) = TextView(this).apply {
-        this.text = text
-        isAccessibilityHeading = true
-        styleAs(appearance)
-        setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_xxs))
     }
 
     private fun caption(text: String) = TextView(this).apply {

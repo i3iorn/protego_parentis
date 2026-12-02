@@ -203,7 +203,7 @@ class PlacesActivity : ParentGatedActivity() {
             .maxByOrNull { it.time }
 
         if (fix == null) {
-            Toast.makeText(this, R.string.places_no_fix, Toast.LENGTH_LONG).show()
+            toast(R.string.places_no_fix, Toast.LENGTH_LONG)
             return
         }
 
@@ -259,10 +259,7 @@ class PlacesActivity : ParentGatedActivity() {
             setOnClickListener { checkOnMap(latInput, lonInput) }
         }
 
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        val content = dialogColumn {
             addView(nameInput)
             addView(latInput)
             addView(lonInput)
@@ -302,19 +299,15 @@ class PlacesActivity : ParentGatedActivity() {
         val radiusMetres = radiusInput.text.toString().toIntOrNull()
 
         if (name.isEmpty()) {
-            Toast.makeText(this, R.string.places_name_required, Toast.LENGTH_LONG).show()
+            toast(R.string.places_name_required, Toast.LENGTH_LONG)
             return
         }
         if (latitude == null || latitude !in -90.0..90.0 || longitude == null || longitude !in -180.0..180.0) {
-            Toast.makeText(this, R.string.places_bad_coordinates, Toast.LENGTH_LONG).show()
+            toast(R.string.places_bad_coordinates, Toast.LENGTH_LONG)
             return
         }
         if (radiusMetres == null || radiusMetres < Place.MINIMUM_RADIUS_METRES) {
-            Toast.makeText(
-                this,
-                getString(R.string.places_bad_radius, Place.MINIMUM_RADIUS_METRES),
-                Toast.LENGTH_LONG,
-            ).show()
+            toast(getString(R.string.places_bad_radius, Place.MINIMUM_RADIUS_METRES), Toast.LENGTH_LONG)
             return
         }
 
@@ -327,7 +320,7 @@ class PlacesActivity : ParentGatedActivity() {
         val latitude = latInput.text.toString().toDoubleOrNull()
         val longitude = lonInput.text.toString().toDoubleOrNull()
         if (latitude == null || latitude !in -90.0..90.0 || longitude == null || longitude !in -180.0..180.0) {
-            Toast.makeText(this, R.string.places_bad_coordinates, Toast.LENGTH_LONG).show()
+            toast(R.string.places_bad_coordinates, Toast.LENGTH_LONG)
             return
         }
 
@@ -335,7 +328,7 @@ class PlacesActivity : ParentGatedActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.places_no_map_app, Toast.LENGTH_LONG).show()
+            toast(R.string.places_no_map_app, Toast.LENGTH_LONG)
         }
     }
 
@@ -407,7 +400,7 @@ class PlacesActivity : ParentGatedActivity() {
         addMyPosition { name, latitude, longitude ->
             SyncGraph.get(this)
                 .publishPlaceCreateRequest(name, latitude, longitude, DEFAULT_RADIUS_METRES)
-            Toast.makeText(this, R.string.places_create_requested, Toast.LENGTH_LONG).show()
+            toast(R.string.places_create_requested, Toast.LENGTH_LONG)
         }
     }
 
@@ -424,7 +417,7 @@ class PlacesActivity : ParentGatedActivity() {
     private fun addPlaceRemotely() {
         addByCoordinates { name, latitude, longitude, radiusMetres ->
             SyncGraph.get(this).publishPlaceCreateRequest(name, latitude, longitude, radiusMetres)
-            Toast.makeText(this, R.string.places_create_requested, Toast.LENGTH_LONG).show()
+            toast(R.string.places_create_requested, Toast.LENGTH_LONG)
         }
     }
 

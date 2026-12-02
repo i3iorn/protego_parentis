@@ -9,7 +9,6 @@ import dev.schrammel.protego_parentis.diagnostics.UncaughtCrash
 import dev.schrammel.protego_parentis.sync.core.TransportKind
 import java.net.HttpURLConnection
 import java.net.URI
-import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.json.JSONObject
@@ -126,7 +125,7 @@ internal fun post(
         connection.doOutput = true
         connection.setFixedLengthStreamingMode(body.toByteArray(Charsets.UTF_8).size)
         connection.setRequestProperty("Content-Type", "text/plain")
-        val authorization = authorizationHeader(credentials) ?: return
+        val authorization = credentials.authorizationHeader() ?: return
         connection.setRequestProperty("Authorization", authorization)
         connection.outputStream.use { output ->
             output.write(body.toByteArray(Charsets.UTF_8))
@@ -181,16 +180,6 @@ private fun base32(digest: ByteArray): String {
         }
     }
     return output.toString()
-}
-
-/** ntfy accepts a bearer token, or a username/password pair, or nothing. */
-private fun authorizationHeader(credentials: NtfyCredentials): String? = when (credentials) {
-    is NtfyCredentials.Token -> "Bearer ${credentials.token}"
-    is NtfyCredentials.Basic ->
-        "Basic " + Base64.getEncoder().encodeToString(
-            "${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8),
-        )
-    NtfyCredentials.None -> null
 }
 
 private const val FAMILY_TOPIC_PREFIX = "dementor-"

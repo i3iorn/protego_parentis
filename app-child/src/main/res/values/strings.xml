@@ -593,6 +593,7 @@
     <string name="pin_hint">PIN</string>
     <string name="pin_continue">Continue</string>
     <string name="pin_wrong">That PIN is not right.</string>
+    <string name="pin_check_failed">Could not check that PIN. Try again in a moment.</string>
     <plurals name="pin_locked_out">
         <item quantity="one">Too many wrong tries. Wait %d second.</item>
         <item quantity="other">Too many wrong tries. Wait %d seconds.</item>

@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.enforcement
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
@@ -27,16 +27,13 @@ class WarningNotifier(context: Context) {
     private val prefs = appContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
     init {
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                appContext.getString(R.string.warning_channel_name),
-                // HIGH: a limit about to bite is the one thing that must be seen
-                // before it happens, not discovered afterwards.
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.warning_channel_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_ID,
+            name = R.string.warning_channel_name,
+            description = R.string.warning_channel_description,
+            // HIGH: a limit about to bite is the one thing that must be seen
+            // before it happens, not discovered afterwards.
+            importance = NotificationManager.IMPORTANCE_HIGH,
         )
     }
 

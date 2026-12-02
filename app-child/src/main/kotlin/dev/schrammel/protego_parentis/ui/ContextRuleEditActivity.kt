@@ -233,7 +233,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         // ---- when ----
         container.addView(
             headingWithInfo(
-                heading(getString(R.string.context_when_header), R.style.TextAppearance_Dementor_Section),
+                subHeading(getString(R.string.context_when_header), R.style.TextAppearance_Dementor_Section),
                 R.string.context_when_info_title,
                 R.string.context_when_info_body,
                 learnMore = true,
@@ -257,7 +257,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         // ---- except when ----
         container.addView(
             headingWithInfo(
-                heading(getString(R.string.context_except_header), R.style.TextAppearance_Dementor_Section),
+                subHeading(getString(R.string.context_except_header), R.style.TextAppearance_Dementor_Section),
                 R.string.context_except_info_title,
                 R.string.context_except_info_body,
                 learnMore = true,
@@ -280,7 +280,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         // ---- do what, to whom ----
         container.addView(
             headingWithInfo(
-                heading(getString(R.string.context_do_header), R.style.TextAppearance_Dementor_Section),
+                subHeading(getString(R.string.context_do_header), R.style.TextAppearance_Dementor_Section),
                 R.string.context_do_info_title,
                 R.string.context_do_info_body,
                 learnMore = true,
@@ -394,7 +394,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
 
     private fun renderWizardEffect(current: RuleWizard) {
         container.addView(
-            heading(getString(R.string.context_wizard_effect_header), R.style.TextAppearance_Dementor_Section),
+            subHeading(getString(R.string.context_wizard_effect_header), R.style.TextAppearance_Dementor_Section),
         )
         listOf(
             getString(R.string.context_effect_block) to RuleEffect.Block(),
@@ -430,7 +430,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
 
     private fun renderWizardCondition(current: RuleWizard) {
         container.addView(
-            heading(getString(R.string.context_wizard_condition_header), R.style.TextAppearance_Dementor_Section),
+            subHeading(getString(R.string.context_wizard_condition_header), R.style.TextAppearance_Dementor_Section),
         )
         // "Always" is the absence of a condition — the simplest answer, one tap
         // away — so it sits on its own above the chooser rather than buried in
@@ -454,7 +454,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
 
     private fun renderWizardTarget(current: RuleWizard) {
         container.addView(
-            heading(getString(R.string.context_wizard_target_header), R.style.TextAppearance_Dementor_Section),
+            subHeading(getString(R.string.context_wizard_target_header), R.style.TextAppearance_Dementor_Section),
         )
         // The whole "to what" question is four choices — as many as the "what
         // should happen" step above — so they are shown directly rather than
@@ -518,7 +518,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
 
     private fun renderWizardReview(current: RuleWizard) {
         container.addView(
-            heading(getString(R.string.context_wizard_review_header), R.style.TextAppearance_Dementor_Section),
+            subHeading(getString(R.string.context_wizard_review_header), R.style.TextAppearance_Dementor_Section),
         )
         previewBox()?.let { container.addView(it) }
         addNameField(container)
@@ -778,7 +778,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         if (index > 0) setPadding(0, dimen(R.dimen.space_md), 0, 0)
         addView(choice(describer.effect(action.effect)) { chooseEffect(index) })
-        val toHeading = heading(getString(R.string.context_to_header), R.style.TextAppearance_Dementor_Caption)
+        val toHeading = subHeading(getString(R.string.context_to_header), R.style.TextAppearance_Dementor_Caption)
         addView(
             if (index == 0) {
                 headingWithInfo(
@@ -913,10 +913,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
             )
         }
 
-        body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        body = dialogColumn {
         }
         renderBody()
 
@@ -1387,12 +1384,6 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         setPadding(pad, pad, pad, pad)
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         setOnClickListener { onClick() }
-    }
-
-    private fun heading(text: String, appearance: Int) = TextView(this).apply {
-        this.text = text
-        styleAs(appearance)
-        setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_xxs))
     }
 
     companion object {

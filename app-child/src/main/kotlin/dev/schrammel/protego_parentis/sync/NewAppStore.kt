@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -69,19 +70,14 @@ class NewAppStore(context: Context) {
         }
     }
 
-    private fun decode(raw: String?): List<NewApp> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            val pkg = json.optString(KEY_PACKAGE).takeIf(String::isNotBlank)
-                ?: return@mapNotNull null
-            NewApp(
-                packageName = pkg,
-                label = json.optString(KEY_LABEL).ifBlank { pkg },
-                noticedAt = Instant.ofEpochMilli(json.optLong(KEY_AT, 0L)),
-            )
-        }
+    private fun decode(raw: String?): List<NewApp> = decodeJsonArray(raw) { json ->
+        val pkg = json.optString(KEY_PACKAGE).takeIf(String::isNotBlank)
+            ?: return@decodeJsonArray null
+        NewApp(
+            packageName = pkg,
+            label = json.optString(KEY_LABEL).ifBlank { pkg },
+            noticedAt = Instant.ofEpochMilli(json.optLong(KEY_AT, 0L)),
+        )
     }
 
     private companion object {

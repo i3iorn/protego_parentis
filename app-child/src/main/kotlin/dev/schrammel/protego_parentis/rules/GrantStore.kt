@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
 import dev.schrammel.protego_parentis.model.Grant
 import dev.schrammel.protego_parentis.model.GrantId
 import dev.schrammel.protego_parentis.model.GrantTarget
@@ -79,10 +80,7 @@ class GrantStore(context: Context) {
 
     private fun all(): List<Grant> {
         val raw = prefs.getString(KEY_GRANTS, null) ?: return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.let(::fromJson)
-        }
+        return decodeJsonArray(raw, ::fromJson)
     }
 
     private fun write(grants: List<Grant>) {

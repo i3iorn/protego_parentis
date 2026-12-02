@@ -3,6 +3,7 @@ package dev.schrammel.protego_parentis.sync
 import android.content.Context
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.ChatText
@@ -156,7 +157,7 @@ class RequestReplication(context: Context) {
                 target = entry.text(FIELD_TARGET).orEmpty(),
                 targetLabel = entry.text(FIELD_TARGET_LABEL).orEmpty(),
                 state = entry.text(FIELD_STATE)
-                    ?.let { name -> RequestState.entries.firstOrNull { it.name == name } }
+                    ?.let { name -> enumOrNull<RequestState>(name) }
                     ?: RequestState.PENDING,
                 note = entry.text(FIELD_NOTE),
                 decidedBy = entry.text(FIELD_DECIDED_BY),
