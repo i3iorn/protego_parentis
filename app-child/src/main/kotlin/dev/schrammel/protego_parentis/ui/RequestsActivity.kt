@@ -110,7 +110,7 @@ class RequestsActivity : DementorActivity() {
     // ---------- asking ----------
 
     private fun renderCompose() {
-        container.addView(heading(getString(R.string.requests_ask_for), R.style.TextAppearance_Dementor_Section))
+        container.addView(subHeading(getString(R.string.requests_ask_for), R.style.TextAppearance_Dementor_Section))
         container.addView(targetPicker())
 
         reasonInput = EditText(this).apply {
@@ -243,15 +243,19 @@ class RequestsActivity : DementorActivity() {
     // ---------- history ----------
 
     private fun renderHistory() {
-        container.addView(heading(getString(R.string.requests_history), R.style.TextAppearance_Dementor_Section))
+        container.addView(subHeading(getString(R.string.requests_history), R.style.TextAppearance_Dementor_Section))
 
-        Background.load(this, { coordinator.all() }) { all ->
-            if (all.isEmpty()) {
-                container.addView(bodyText(getString(R.string.requests_none)))
-            } else {
-                addCollapsibleRows(container, all.map(::requestRow))
-            }
-        }
+        Background.load(
+            this,
+            { coordinator.all() },
+            onResult = { all ->
+                if (all.isEmpty()) {
+                    container.addView(bodyText(getString(R.string.requests_none)))
+                } else {
+                    addCollapsibleRows(container, all.map(::requestRow))
+                }
+            },
+        )
     }
 
     private fun requestRow(request: Request): LinearLayout = LinearLayout(this).apply {
@@ -316,12 +320,6 @@ class RequestsActivity : DementorActivity() {
         TargetLabels.describe(this, target)
 
     // ---------- view helpers ----------
-
-    private fun heading(text: String, appearance: Int) = TextView(this).apply {
-        this.text = text
-        styleAs(appearance)
-        setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_xxs))
-    }
 
     companion object {
         private const val DEFAULT_CUSTOM_MINUTES = 45

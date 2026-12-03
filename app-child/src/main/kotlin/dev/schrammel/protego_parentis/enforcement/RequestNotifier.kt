@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.enforcement
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -30,34 +30,26 @@ class RequestNotifier(context: Context) {
     private val preferences = NotificationPreferences(appContext)
 
     init {
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_INCOMING,
-                appContext.getString(R.string.request_channel_incoming_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.request_channel_incoming_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_INCOMING,
+            name = R.string.request_channel_incoming_name,
+            description = R.string.request_channel_incoming_description,
+            importance = NotificationManager.IMPORTANCE_HIGH,
         )
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_SOS,
-                appContext.getString(R.string.sos_channel_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.sos_channel_description)
-                enableVibration(true)
-                setBypassDnd(true)
-            },
-        )
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_DECISION,
-                appContext.getString(R.string.request_channel_decision_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
-                description = appContext.getString(R.string.request_channel_decision_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_SOS,
+            name = R.string.sos_channel_name,
+            description = R.string.sos_channel_description,
+            importance = NotificationManager.IMPORTANCE_HIGH,
+        ) {
+            enableVibration(true)
+            setBypassDnd(true)
+        }
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_DECISION,
+            name = R.string.request_channel_decision_name,
+            description = R.string.request_channel_decision_description,
+            importance = NotificationManager.IMPORTANCE_DEFAULT,
         )
     }
 
@@ -492,6 +484,25 @@ class RequestNotifier(context: Context) {
         )
     }
 
+    /**
+     * A managed phone has lost its PIN and asks a parent to approve a reset
+     * (docs/PIN-RECOVERY.md, mechanism A).
+     *
+     * Deliberately says nothing beyond the phone's announced name, and routes
+     * to the inbox where the card — and the PIN re-entry it demands — live.
+     * Never silenced: see [NotificationKind.PIN_RECOVERY_REQUESTED].
+     */
+    fun notifyPinRecoveryRequested(childName: String) {
+        post(
+            channel = CHANNEL_INCOMING,
+            id = NOTIFICATION_PIN_RECOVERY,
+            kind = NotificationKind.PIN_RECOVERY_REQUESTED,
+            title = appContext.getString(R.string.recovery_notification_title),
+            body = appContext.getString(R.string.recovery_notification_body, childName),
+            destination = AppRegistry.notificationUx.openParentInbox(NOTIFICATION_PIN_RECOVERY),
+        )
+    }
+
     private fun post(
         channel: String,
         id: Int,
@@ -573,5 +584,6 @@ class RequestNotifier(context: Context) {
         const val NOTIFICATION_APP_DECIDED = NotificationIds.APP_DECIDED
         const val NOTIFICATION_AUDIT_TAMPER = NotificationIds.AUDIT_TAMPER
         const val NOTIFICATION_UPDATE_AVAILABLE = NotificationIds.UPDATE_AVAILABLE
+        const val NOTIFICATION_PIN_RECOVERY = NotificationIds.PIN_RECOVERY
     }
 }

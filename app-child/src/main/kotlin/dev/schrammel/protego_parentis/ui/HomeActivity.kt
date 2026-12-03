@@ -47,7 +47,7 @@ import dev.schrammel.protego_parentis.sync.RealtimeSyncService
  * not, which meant two places to change for one dashboard and a static title that
  * never joined the accessibility heading tree the built titles use.
  */
-class HomeActivity : DementorActivity() {
+class HomeActivity : DementorActivity(), HomeDestinationHandler {
 
     private lateinit var coordinator: EnforcementCoordinator
     private lateinit var goals: GoalCoordinator
@@ -244,22 +244,27 @@ class HomeActivity : DementorActivity() {
      * [open].
      */
     private fun openMenu() {
-        homeMenuDialog(
+        showHomeDrawer(
             homeSections(
                 DeviceRole.CHILD,
                 AppRegistry.childStores.featureFlags::isEnabled,
             ),
-        ) { destination -> open(destination) }
+            this,
+        )
     }
 
-    private fun open(destination: HomeDestination) {
+    override fun open(destination: HomeDestination) {
         when (destination) {
             HomeDestination.REQUESTS -> startActivity(RequestsActivity.intent(this))
             HomeDestination.CHAT -> startActivity(ChatActivity.intent(this))
             HomeDestination.WEEK -> startActivity(WeekActivity.intent(this))
             HomeDestination.WEB_ACTIVITY -> startActivity(WebActivityActivity.intent(this))
-            HomeDestination.RULES -> RulesEntry.launch(this)
             HomeDestination.CONTEXT_RULES -> startActivity(ContextRulesActivity.intent(this))
+            // The rules list itself — read-only on the child's phone, same as the
+            // dashboard row at the top of this file.
+            HomeDestination.RULES -> RulesEntry.launch(this)
+            // The rest are controls the child can open on this phone itself —
+            // launchControl resolves to this phone's own ruleset when none is named.
             HomeDestination.CATEGORIES,
             HomeDestination.APP_LIMITS,
             HomeDestination.APP_CONTROL,
@@ -294,12 +299,16 @@ class HomeActivity : DementorActivity() {
      */
     private fun renderFamilyBanner() {
         familyBannerHolder.removeAllViews()
-        Background.load(this, { FamilyStatus.read(this) to RuleVersionWarning.read(this) }) { (snapshot, versions) ->
-            ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }
-                ?.let(familyBannerHolder::addView)
-            familyBanner(snapshot) { startActivity(FamilyDevicesActivity.intent(this)) }
-                ?.let(familyBannerHolder::addView)
-        }
+        Background.load(
+            this,
+            { FamilyStatus.read(this) to RuleVersionWarning.read(this) },
+            onResult = { (snapshot, versions) ->
+                ruleVersionBanner(versions) { startActivity(FamilyDevicesActivity.intent(this)) }
+                    ?.let(familyBannerHolder::addView)
+                familyBanner(snapshot) { startActivity(FamilyDevicesActivity.intent(this)) }
+                    ?.let(familyBannerHolder::addView)
+            },
+        )
     }
 
     override fun onResume() {
@@ -323,14 +332,18 @@ class HomeActivity : DementorActivity() {
      * to open a menu to find out.
      */
     private fun renderMenuBadge() {
-        Background.load(this, { RequestCoordinator(this).pending().size }) { waiting ->
-            menuButton.text = if (waiting > 0) "☰ $waiting" else "☰"
-            menuButton.contentDescription = if (waiting > 0) {
-                resources.getQuantityString(R.plurals.home_menu_waiting, waiting, waiting)
-            } else {
-                getString(R.string.home_menu)
-            }
-        }
+        Background.load(
+            this,
+            { RequestCoordinator(this).pending().size },
+            onResult = { waiting ->
+                menuButton.text = if (waiting > 0) "☰ $waiting" else "☰"
+                menuButton.contentDescription = if (waiting > 0) {
+                    resources.getQuantityString(R.plurals.home_menu_waiting, waiting, waiting)
+                } else {
+                    getString(R.string.home_menu)
+                }
+            },
+        )
     }
 
     /**
@@ -342,13 +355,17 @@ class HomeActivity : DementorActivity() {
      */
     private fun renderActivityBanner() {
         activityBannerHolder.removeAllViews()
-        Background.load(this, {
-            val entries = Audit.entries(this)
-            ActivitySeenTracker(this).unseen(entries).size
-        }) { count ->
-            activityBanner(count) { startActivity(AuditActivity.intent(this)) }
-                ?.let(activityBannerHolder::addView)
-        }
+        Background.load(
+            this,
+            {
+                val entries = Audit.entries(this)
+                ActivitySeenTracker(this).unseen(entries).size
+            },
+            onResult = { count ->
+                activityBanner(count) { startActivity(AuditActivity.intent(this)) }
+                    ?.let(activityBannerHolder::addView)
+            },
+        )
     }
 
     /**
@@ -356,9 +373,13 @@ class HomeActivity : DementorActivity() {
      * notification away. Returns true when the celebration took over the screen.
      */
     private fun showPendingCelebration() {
-        Background.load(this, { runCatching { goals.refresh() }.getOrNull() }) { earned ->
-            if (earned != null) startActivity(CelebrationActivity.intent(this))
-        }
+        Background.load(
+            this,
+            { runCatching { goals.refresh() }.getOrNull() },
+            onResult = { earned ->
+                if (earned != null) startActivity(CelebrationActivity.intent(this))
+            },
+        )
     }
 
     /**
@@ -384,7 +405,11 @@ class HomeActivity : DementorActivity() {
      * installed-app list. All of that ran on the main thread on every resume.
      */
     private fun render() {
-        Background.load(this, { coordinator.evaluate() }, ::show)
+        Background.load(
+            this,
+            { coordinator.evaluate() },
+            onResult = ::show,
+        )
     }
 
     /**

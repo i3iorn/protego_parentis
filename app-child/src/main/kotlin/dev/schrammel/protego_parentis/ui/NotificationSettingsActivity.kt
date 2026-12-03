@@ -4,10 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
-import android.widget.TextView
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.enforcement.NotificationKind
 import dev.schrammel.protego_parentis.enforcement.NotificationPreferences
@@ -118,51 +115,19 @@ class NotificationSettingsActivity : DementorActivity() {
         // Only ever posted on a phone without silent-install privilege —
         // in practice a parent's, never the managed phone's own.
         NotificationKind.UPDATE_AVAILABLE,
+        // A managed phone asking a parent to approve a PIN reset: it only
+        // ever arrives on a parent's phone, and recovery is never silent.
+        NotificationKind.PIN_RECOVERY_REQUESTED,
         -> !onChild
     }
 
     private fun switchRow(kind: NotificationKind): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-            setPadding(0, dimen(R.dimen.space_sm), 0, dimen(R.dimen.space_sm))
-
-            addView(
-                CheckBox(context).apply {
-                    setText(titleOf(kind))
-                    isChecked = preferences.isEnabled(kind)
-                    setOnCheckedChangeListener { _, wanted ->
-                        preferences.setEnabled(kind, wanted)
-                    }
-                },
-            )
-            addView(
-                TextView(context).apply {
-                    setText(detailOf(kind))
-                    styleAs(R.style.TextAppearance_Dementor_Caption)
-                },
-            )
+        switchSettingRow(titleOf(kind), detailOf(kind), preferences.isEnabled(kind)) { wanted ->
+            preferences.setEnabled(kind, wanted)
         }
 
     private fun fixedRow(kind: NotificationKind): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-            setPadding(0, dimen(R.dimen.space_sm), 0, dimen(R.dimen.space_sm))
-
-            addView(
-                TextView(context).apply {
-                    setText(titleOf(kind))
-                    styleAs(R.style.TextAppearance_Dementor_ListItem)
-                },
-            )
-            addView(
-                TextView(context).apply {
-                    setText(reasonOf(kind))
-                    styleAs(R.style.TextAppearance_Dementor_Caption)
-                },
-            )
-        }
+        fixedSettingRow(titleOf(kind), reasonOf(kind))
 
     /**
      * Android's own controls, which can silence a whole channel.
@@ -201,6 +166,7 @@ class NotificationSettingsActivity : DementorActivity() {
         NotificationKind.DEVICE_REMOVED -> R.string.notify_device_removed
         NotificationKind.FAMILY_DISBANDED -> R.string.notify_family_disbanded
         NotificationKind.UPDATE_AVAILABLE -> R.string.notify_update_available
+        NotificationKind.PIN_RECOVERY_REQUESTED -> R.string.notify_pin_recovery
     }
 
     private fun detailOf(kind: NotificationKind): Int = when (kind) {
@@ -228,6 +194,7 @@ class NotificationSettingsActivity : DementorActivity() {
         NotificationKind.DEVICE_ADDED,
         NotificationKind.DEVICE_REMOVED,
         NotificationKind.FAMILY_DISBANDED,
+        NotificationKind.PIN_RECOVERY_REQUESTED,
         -> R.string.notify_always_hint
     }
 

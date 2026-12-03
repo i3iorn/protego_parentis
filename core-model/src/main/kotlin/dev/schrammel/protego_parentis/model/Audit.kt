@@ -101,6 +101,23 @@ enum class AuditAction(val valueKind: ValueKind) {
 
     // ---------- the device itself ----------
     PIN_CHANGED(ValueKind.NONE),
+
+    /**
+     * The break-glass recovery code unlocked the parent session on this phone
+     * (docs/PIN-RECOVERY.md, mechanism B). [AuditActor.PARENT]: whoever typed
+     * the code was standing in for the parent, and the log says so.
+     */
+    RECOVERY_CODE_USED(ValueKind.NONE),
+
+    /** A new recovery code replaced the old one. Rotation is PIN-gated. */
+    RECOVERY_CODE_CHANGED(ValueKind.NONE),
+
+    /**
+     * Enough parent phones approved a lost-PIN request over sync that the
+     * requesting phone wiped its PIN (mechanism A). [ValueKind.TOKEN]: the
+     * after value names the approving device that tipped the quorum.
+     */
+    PIN_RECOVERY_APPROVED(ValueKind.TOKEN),
     BIOMETRIC_UNLOCK_CHANGED(ValueKind.FLAG),
     SYNC_CONFIGURED(ValueKind.FLAG),
     SYNC_BACKEND_CHANGED(ValueKind.TOKEN),

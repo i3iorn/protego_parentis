@@ -125,6 +125,15 @@ object AuditText {
 
             AuditAction.PIN_CHANGED -> context.getString(R.string.audit_pin_changed)
 
+            AuditAction.RECOVERY_CODE_USED ->
+                context.getString(R.string.audit_recovery_code_used)
+
+            AuditAction.RECOVERY_CODE_CHANGED ->
+                context.getString(R.string.audit_recovery_code_changed)
+
+            AuditAction.PIN_RECOVERY_APPROVED ->
+                context.getString(R.string.audit_pin_recovery_approved, subject)
+
             AuditAction.BIOMETRIC_UNLOCK_CHANGED ->
                 context.getString(R.string.audit_biometric_changed, after)
 

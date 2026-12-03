@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonObjects
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.sync.core.KnownDevice
 import dev.schrammel.protego_parentis.sync.core.PendingDevice
@@ -285,11 +286,7 @@ class RosterStore(context: Context) {
         )
     }
 
-    private fun rows(raw: String?): List<JSONObject> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull(array::optJSONObject)
-    }
+    private fun rows(raw: String?): List<JSONObject> = decodeJsonObjects(raw)
 
     private companion object {
         /** Shared across instances: several screens construct their own store. */

@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedReader
@@ -21,6 +22,41 @@ import java.io.StringReader
 class NtfyTransportTest {
 
     private val transport = NtfyTransport(serverUrl = "https://example.invalid", topic = "test-topic")
+
+    // ---------- the credential mode -> Authorization header mapping ----------
+
+    /**
+     * The relay's per-device ACL (deny-all, per-topic grants) silently drops
+     * anything published under the wrong credentials: no error, no diagnostic,
+     * just a family that never sees each other. The mode -> header mapping is
+     * therefore the one line of transport code worth pinning outright.
+     */
+    @Test
+    fun `a stored token is sent as a bearer header`() {
+        assertEquals(
+            "Bearer tk_token-value",
+            NtfyTransport.authorizationHeader(NtfyCredentials.Token("tk_token-value")),
+        )
+    }
+
+    @Test
+    fun `stored basic credentials are sent as a base64 basic header`() {
+        val header = NtfyTransport.authorizationHeader(
+            NtfyCredentials.Basic("parent", "correct horse"),
+        )
+
+        val encoded = header!!.removePrefix("Basic ")
+        assertEquals(
+            "parent:correct horse",
+            java.util.Base64.getDecoder().decode(encoded).decodeToString(),
+        )
+    }
+
+    @Test
+    fun `no credentials send no authorization header at all`() {
+        assertNull(NtfyTransport.authorizationHeader(NtfyCredentials.None))
+    }
+
 
     private fun ntfyLine(message: String): String =
         JSONObject().apply {

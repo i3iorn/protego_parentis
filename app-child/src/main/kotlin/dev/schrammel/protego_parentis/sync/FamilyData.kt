@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import dev.schrammel.protego_parentis.rules.SosStore
 
 /**
  * Everything a phone knows because it was in a family.
@@ -46,5 +47,15 @@ object FamilyData {
         // And the note saying the rules had already been published into it,
         // which the wipe above has just made untrue.
         PolicyReplication(context).forgetPushed()
+        // Two pieces of child-scoped state arrived from the family and must not
+        // outlive it. A phone that leaves mid-emergency stays in emergency mode
+        // otherwise, and emergency mode lifts every restriction — a child who
+        // walks away from the family would be held hostage by their own lifted
+        // phone, with no family left to end it. Likewise an open PIN-recovery
+        // request or a forwarded incoming request keeps a nonce that some other
+        // family's parent could still approve.
+        SosStore(context).clear()
+        PinRecoveryStore(context).clearOpenRequest()
+        PinRecoveryStore(context).clearIncomingRequest()
     }
 }

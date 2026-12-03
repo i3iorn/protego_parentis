@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -51,7 +50,6 @@ import dev.schrammel.protego_parentis.policy.update
 import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.categories
 import dev.schrammel.protego_parentis.ui.rules.contextRuleRuleStore
@@ -78,10 +76,12 @@ import kotlin.time.Duration.Companion.minutes
  * An optional "except when" clause switches the rule off while it holds, and a
  * rule can have several "do this, to that" actions.
  */
-class ContextRuleEditActivity : ParentGatedActivity() {
+class ContextRuleEditActivity : RuleScopedActivity() {
+    /**
+     * Rule editing is a run of small changes: one PIN, then the whole visit.
+     */
+    override val keepsSessionPinned: Boolean = true
 
-    private lateinit var target: RuleScope
-    private lateinit var container: LinearLayout
 
     private var ruleId: String = ""
     private var name: String = ""
@@ -165,11 +165,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-
+    override fun prepare() {
         val existing = intent.getStringExtra(EXTRA_ID)
             ?.let { id -> contextRuleRuleStore(this, target).find(id) }
         ruleId = existing?.id ?: UUID.randomUUID().toString()
@@ -178,9 +174,6 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         actions = existing?.actions?.toMutableList() ?: mutableListOf(DEFAULT_ACTION)
         whenDraft = ConditionDraft.fromCondition(existing?.condition ?: Condition.Always)
         exceptDraft = existing?.exceptWhen?.let(ConditionDraft::fromCondition)
-
-        container = contentColumn()
-        showColumn(container)
     }
 
     override fun onGatedContentVisible() {
@@ -197,7 +190,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         render()
     }
 
-    private fun render() {
+    override fun render() {
         if (wizard != null) {
             renderWizard()
         } else {
@@ -211,12 +204,12 @@ class ContextRuleEditActivity : ParentGatedActivity() {
      * existing rule opens in and where "edit details" from the wizard lands.
      */
     private fun renderAdvanced() {
-        container.removeAllViews()
-        container.addView(screenTitle(getString(R.string.context_edit_title)))
-        if (!canEdit) container.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
+        column.removeAllViews()
+        column.addView(screenTitle(getString(R.string.context_edit_title)))
+        if (!canEdit) column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
 
-        addNameField(container)
-        container.addView(
+        addNameField(column)
+        column.addView(
             CheckBox(this).apply {
                 setText(R.string.context_enabled)
                 isChecked = enabled
@@ -226,18 +219,18 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         )
 
         // ---- when ----
-        container.addView(
+        column.addView(
             headingWithInfo(
-                heading(getString(R.string.context_when_header), R.style.TextAppearance_Dementor_Section),
+                subHeading(getString(R.string.context_when_header), R.style.TextAppearance_Dementor_Section),
                 R.string.context_when_info_title,
                 R.string.context_when_info_body,
                 learnMore = true,
             ),
         )
-        renderGroup(container, whenSlot, emptyList())
+        renderGroup(column, whenSlot, emptyList())
         // Under the whole tree rather than the first row: this negates the
         // root group, so everything above it.
-        container.addView(
+        column.addView(
             CheckBox(this).apply {
                 setText(R.string.context_invert)
                 isChecked = whenDraft.negated
@@ -250,16 +243,16 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         )
 
         // ---- except when ----
-        container.addView(
+        column.addView(
             headingWithInfo(
-                heading(getString(R.string.context_except_header), R.style.TextAppearance_Dementor_Section),
+                subHeading(getString(R.string.context_except_header), R.style.TextAppearance_Dementor_Section),
                 R.string.context_except_info_title,
                 R.string.context_except_info_body,
                 learnMore = true,
             ),
         )
         if (exceptDraft == null) {
-            container.addView(
+            column.addView(
                 choice(getString(R.string.context_add_exception)) {
                     chooseCondition(null) { picked ->
                         exceptDraft = ConditionDraft.Group(children = listOf(ConditionDraft.Leaf(picked)))
@@ -268,22 +261,22 @@ class ContextRuleEditActivity : ParentGatedActivity() {
                 },
             )
         } else {
-            renderGroup(container, exceptSlot, emptyList())
-            container.addView(choice(getString(R.string.context_remove_exception)) { exceptDraft = null; render() })
+            renderGroup(column, exceptSlot, emptyList())
+            column.addView(choice(getString(R.string.context_remove_exception)) { exceptDraft = null; render() })
         }
 
         // ---- do what, to whom ----
-        container.addView(
+        column.addView(
             headingWithInfo(
-                heading(getString(R.string.context_do_header), R.style.TextAppearance_Dementor_Section),
+                subHeading(getString(R.string.context_do_header), R.style.TextAppearance_Dementor_Section),
                 R.string.context_do_info_title,
                 R.string.context_do_info_body,
                 learnMore = true,
             ),
         )
-        actions.forEachIndexed { index, action -> container.addView(actionRow(index, action)) }
+        actions.forEachIndexed { index, action -> column.addView(actionRow(index, action)) }
         if (actions.size < ContextRuleFormat.MAX_ACTIONS) {
-            container.addView(
+            column.addView(
                 choice(getString(R.string.context_add_action)) {
                     actions.add(DEFAULT_ACTION)
                     render()
@@ -292,8 +285,8 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         }
 
         if (canEdit) {
-            previewBox()?.let { container.addView(it) }
-            container.addView(
+            previewBox()?.let { column.addView(it) }
+            column.addView(
                 primaryActionButton().apply {
                     setText(R.string.context_save)
                     layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -302,7 +295,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
                 },
             )
             if (intent.hasExtra(EXTRA_ID)) {
-                container.addView(
+                column.addView(
                     destructiveActionButton().apply {
                         setText(R.string.context_delete)
                         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -330,9 +323,9 @@ class ContextRuleEditActivity : ParentGatedActivity() {
      */
     private fun renderWizard() {
         val current = wizard ?: return
-        container.removeAllViews()
-        container.addView(screenTitle(getString(R.string.context_edit_title)))
-        if (!canEdit) container.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
+        column.removeAllViews()
+        column.addView(screenTitle(getString(R.string.context_edit_title)))
+        if (!canEdit) column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
 
         when (current.step) {
             RuleWizard.Step.Start -> renderWizardStart()
@@ -343,7 +336,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         }
 
         if (current.canGoBack && canEdit) {
-            container.addView(
+            column.addView(
                 actionButton().apply {
                     setText(R.string.context_wizard_back)
                     setOnClickListener { wizard = current.back(); render() }
@@ -354,10 +347,10 @@ class ContextRuleEditActivity : ParentGatedActivity() {
 
     /** The gallery: a shape to start from, or the full editor. */
     private fun renderWizardStart() {
-        container.addView(bodyText(getString(R.string.context_wizard_start_intro)))
+        column.addView(bodyText(getString(R.string.context_wizard_start_intro)))
         RuleTemplates.all().forEach { kind ->
             val label = getString(wizardTemplateLabel(kind))
-            container.addView(
+            column.addView(
                 choice(label) {
                     name = label
                     wizard = wizard?.applyTemplate(RuleTemplates.spec(kind))
@@ -365,13 +358,13 @@ class ContextRuleEditActivity : ParentGatedActivity() {
                 },
             )
         }
-        container.addView(
+        column.addView(
             actionButton().apply {
                 setText(R.string.context_wizard_build_own)
                 setOnClickListener { wizard = wizard?.buildYourOwn(); render() }
             },
         )
-        container.addView(
+        column.addView(
             actionButton().apply {
                 setText(R.string.context_wizard_edit_details)
                 setOnClickListener { seedAdvancedFromWizard() }
@@ -388,8 +381,8 @@ class ContextRuleEditActivity : ParentGatedActivity() {
     }
 
     private fun renderWizardEffect(current: RuleWizard) {
-        container.addView(
-            heading(getString(R.string.context_wizard_effect_header), R.style.TextAppearance_Dementor_Section),
+        column.addView(
+            subHeading(getString(R.string.context_wizard_effect_header), R.style.TextAppearance_Dementor_Section),
         )
         listOf(
             getString(R.string.context_effect_block) to RuleEffect.Block(),
@@ -397,9 +390,9 @@ class ContextRuleEditActivity : ParentGatedActivity() {
             getString(R.string.context_effect_always_block) to RuleEffect.AlwaysBlock(),
             getString(R.string.context_choose_safety_exempt) to RuleEffect.SafetyExempt,
         ).forEach { (label, effect) ->
-            container.addView(choice(label) { wizard = current.chooseEffect(effect).next(); render() })
+            column.addView(choice(label) { wizard = current.chooseEffect(effect).next(); render() })
         }
-        container.addView(
+        column.addView(
             actionButton().apply {
                 setText(R.string.context_choose_budget)
                 setOnClickListener { askForWizardBudget(current) }
@@ -424,20 +417,20 @@ class ContextRuleEditActivity : ParentGatedActivity() {
     }
 
     private fun renderWizardCondition(current: RuleWizard) {
-        container.addView(
-            heading(getString(R.string.context_wizard_condition_header), R.style.TextAppearance_Dementor_Section),
+        column.addView(
+            subHeading(getString(R.string.context_wizard_condition_header), R.style.TextAppearance_Dementor_Section),
         )
         // "Always" is the absence of a condition — the simplest answer, one tap
         // away — so it sits on its own above the chooser rather than buried in
         // it. Everything else is one tap further, in the grouped chooser the full
         // editor uses.
-        container.addView(
+        column.addView(
             choice(getString(R.string.context_when_always)) {
                 wizard = current.chooseCondition(Condition.Always).next()
                 render()
             },
         )
-        container.addView(
+        column.addView(
             choice(getString(R.string.context_wizard_pick_condition)) {
                 chooseCondition(current.condition) { condition ->
                     wizard = current.chooseCondition(condition).next()
@@ -448,26 +441,26 @@ class ContextRuleEditActivity : ParentGatedActivity() {
     }
 
     private fun renderWizardTarget(current: RuleWizard) {
-        container.addView(
-            heading(getString(R.string.context_wizard_target_header), R.style.TextAppearance_Dementor_Section),
+        column.addView(
+            subHeading(getString(R.string.context_wizard_target_header), R.style.TextAppearance_Dementor_Section),
         )
         // The whole "to what" question is four choices — as many as the "what
         // should happen" step above — so they are shown directly rather than
         // behind another menu. Choosing categories or apps hands off to the
         // same pickers the full editor uses.
-        container.addView(
+        column.addView(
             choice(getString(R.string.context_target_everything)) {
                 wizard = current.chooseTarget(RuleTarget.Everything).next()
                 render()
             },
         )
-        container.addView(
+        column.addView(
             choice(getString(R.string.context_choose_categories)) { chooseWizardCategories(current) },
         )
-        container.addView(
+        column.addView(
             choice(getString(R.string.context_choose_apps)) { pickWizardApps(current, except = false) },
         )
-        container.addView(
+        column.addView(
             choice(getString(R.string.context_choose_everything_except)) { pickWizardApps(current, except = true) },
         )
     }
@@ -512,12 +505,12 @@ class ContextRuleEditActivity : ParentGatedActivity() {
     }
 
     private fun renderWizardReview(current: RuleWizard) {
-        container.addView(
-            heading(getString(R.string.context_wizard_review_header), R.style.TextAppearance_Dementor_Section),
+        column.addView(
+            subHeading(getString(R.string.context_wizard_review_header), R.style.TextAppearance_Dementor_Section),
         )
-        previewBox()?.let { container.addView(it) }
-        addNameField(container)
-        container.addView(
+        previewBox()?.let { column.addView(it) }
+        addNameField(column)
+        column.addView(
             primaryActionButton().apply {
                 setText(R.string.context_wizard_create)
                 setOnClickListener { saveWizard() }
@@ -773,7 +766,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         if (index > 0) setPadding(0, dimen(R.dimen.space_md), 0, 0)
         addView(choice(describer.effect(action.effect)) { chooseEffect(index) })
-        val toHeading = heading(getString(R.string.context_to_header), R.style.TextAppearance_Dementor_Caption)
+        val toHeading = subHeading(getString(R.string.context_to_header), R.style.TextAppearance_Dementor_Caption)
         addView(
             if (index == 0) {
                 headingWithInfo(
@@ -908,10 +901,7 @@ class ContextRuleEditActivity : ParentGatedActivity() {
             )
         }
 
-        body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        body = dialogColumn {
         }
         renderBody()
 
@@ -1382,12 +1372,6 @@ class ContextRuleEditActivity : ParentGatedActivity() {
         setPadding(pad, pad, pad, pad)
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         setOnClickListener { onClick() }
-    }
-
-    private fun heading(text: String, appearance: Int) = TextView(this).apply {
-        this.text = text
-        styleAs(appearance)
-        setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_xxs))
     }
 
     companion object {

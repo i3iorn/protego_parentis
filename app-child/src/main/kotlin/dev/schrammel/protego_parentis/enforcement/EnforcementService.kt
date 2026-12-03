@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.enforcement
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -310,16 +310,15 @@ class EnforcementService : Service() {
     }
 
     private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.service_channel_name),
+        ensureNotificationChannel(
+            id = CHANNEL_ID,
+            name = R.string.service_channel_name,
+            description = R.string.service_channel_description,
             // LOW: permanently visible, but it must never buzz.
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = getString(R.string.service_channel_description)
+            importance = NotificationManager.IMPORTANCE_LOW,
+        ) {
             setShowBadge(false)
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun buildNotification(text: String) = NotificationCompat.Builder(this, CHANNEL_ID)

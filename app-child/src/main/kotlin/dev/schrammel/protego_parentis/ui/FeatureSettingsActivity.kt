@@ -2,10 +2,7 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
-import android.widget.CheckBox
 import android.widget.LinearLayout
-import android.widget.TextView
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
@@ -13,7 +10,6 @@ import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.rules.Feature
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.policyRuleStore
 
@@ -34,27 +30,7 @@ import dev.schrammel.protego_parentis.ui.rules.policyRuleStore
  * omitted. A missing switch reads as an oversight; a switch that is not there and
  * says why reads as a decision, which is what it is.
  */
-class FeatureSettingsActivity : ParentGatedActivity() {
-
-    private lateinit var target: RuleScope
-    private lateinit var column: LinearLayout
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        column = contentColumn()
-        showColumn(column)
-    }
-
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    override fun onGatedContentHidden() {
-        column.removeAllViews()
-    }
+class FeatureSettingsActivity : RuleScopedActivity() {
 
     private fun disabled(): Set<String> = policyRuleStore(this, target).read()?.disabledFeatures.orEmpty()
 
@@ -67,7 +43,7 @@ class FeatureSettingsActivity : ParentGatedActivity() {
         policyRuleStore(this, target).write(snapshot.copy(disabledFeatures = updated))
     }
 
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(
             screenTitle(
@@ -95,53 +71,20 @@ class FeatureSettingsActivity : ParentGatedActivity() {
         column.addView(group(fixed.map(::fixedRow)))
     }
 
-    private fun switchRow(feature: Feature): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        setPadding(0, dimen(R.dimen.space_sm), 0, dimen(R.dimen.space_sm))
+    private fun switchRow(feature: Feature): LinearLayout =
+        switchSettingRow(titleOf(feature), detailOf(feature), isEnabled(feature)) { wanted ->
+            setEnabled(feature, wanted)
+            Audit.record(
+                context = this@FeatureSettingsActivity,
+                actor = AuditActor.PARENT,
+                action = AuditAction.FEATURE_CHANGED,
+                subject = getString(titleOf(feature)),
+                after = Audit.flag(wanted),
+            )
+        }
 
-        addView(
-            CheckBox(context).apply {
-                setText(titleOf(feature))
-                isChecked = isEnabled(feature)
-                setOnCheckedChangeListener { _, wanted ->
-                    setEnabled(feature, wanted)
-                    Audit.record(
-                        context = this@FeatureSettingsActivity,
-                        actor = AuditActor.PARENT,
-                        action = AuditAction.FEATURE_CHANGED,
-                        subject = getString(titleOf(feature)),
-                        after = Audit.flag(wanted),
-                    )
-                }
-            },
-        )
-        addView(
-            TextView(context).apply {
-                setText(detailOf(feature))
-                styleAs(R.style.TextAppearance_Dementor_Caption)
-            },
-        )
-    }
-
-    private fun fixedRow(feature: Feature): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
-        setPadding(0, dimen(R.dimen.space_sm), 0, dimen(R.dimen.space_sm))
-
-        addView(
-            TextView(context).apply {
-                setText(titleOf(feature))
-                styleAs(R.style.TextAppearance_Dementor_ListItem)
-            },
-        )
-        addView(
-            TextView(context).apply {
-                setText(detailOf(feature))
-                styleAs(R.style.TextAppearance_Dementor_Caption)
-            },
-        )
-    }
+    private fun fixedRow(feature: Feature): LinearLayout =
+        fixedSettingRow(titleOf(feature), detailOf(feature))
 
     private fun titleOf(feature: Feature): Int = when (feature) {
         Feature.REQUESTS -> R.string.rules_row_requests

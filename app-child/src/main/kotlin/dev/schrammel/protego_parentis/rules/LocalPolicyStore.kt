@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.core.content.edit
 import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.instantOrNull
+import dev.schrammel.protego_parentis.putInstant
 import dev.schrammel.protego_parentis.model.AppRule
 import dev.schrammel.protego_parentis.model.BrowserPolicy
 import dev.schrammel.protego_parentis.model.DailyGoal
@@ -398,9 +400,9 @@ class LocalPolicyStore(context: Context) {
      * when it was opened and when it ran out.
      */
     var installWindowUntil: Instant?
-        get() = prefs.getLong(KEY_INSTALL_WINDOW, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        get() = prefs.instantOrNull(KEY_INSTALL_WINDOW)
         set(value) = write {
-            if (value == null) remove(KEY_INSTALL_WINDOW) else putLong(KEY_INSTALL_WINDOW, value.toEpochMilli())
+            putInstant(KEY_INSTALL_WINDOW, value)
         }
 
     var installPolicy: InstallPolicy

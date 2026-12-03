@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.enforcement
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import dev.schrammel.protego_parentis.AppRegistry
@@ -25,15 +25,12 @@ class GoalNotifier(context: Context) {
         checkNotNull(appContext.getSystemService(NotificationManager::class.java))
 
     init {
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                appContext.getString(R.string.goal_channel_name),
-                // The one notification in this app that is unambiguously good news.
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.goal_channel_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_ID,
+            name = R.string.goal_channel_name,
+            description = R.string.goal_channel_description,
+            // The one notification in this app that is unambiguously good news.
+            importance = NotificationManager.IMPORTANCE_HIGH,
         )
     }
 

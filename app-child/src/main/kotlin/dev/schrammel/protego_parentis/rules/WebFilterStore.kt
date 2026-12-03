@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.BrowserPolicy
 import dev.schrammel.protego_parentis.model.DnsFilter
 
@@ -33,7 +34,7 @@ enum class DnsProfile(val host: String?) {
 
     companion object {
         fun parse(value: String?): DnsProfile =
-            entries.firstOrNull { it.name == value } ?: OFF
+            enumOrNull<DnsProfile>(value) ?: OFF
     }
 }
 

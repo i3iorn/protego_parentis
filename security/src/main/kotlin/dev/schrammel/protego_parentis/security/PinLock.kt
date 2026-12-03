@@ -1,8 +1,6 @@
 package dev.schrammel.protego_parentis.security
 
 import android.content.Context
-import androidx.core.content.edit
-import java.util.Base64
 
 /**
  * The parent's PIN.
@@ -15,23 +13,19 @@ import java.util.Base64
  */
 class PinLock(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+    private val stored = SaltedHashStore(context, FILE_NAME, KEY_SALT, KEY_HASH)
 
-    val isSet: Boolean get() = prefs.contains(KEY_HASH) && prefs.contains(KEY_SALT)
+    val isSet: Boolean get() = stored.isSet
 
     fun set(pin: String) {
         require(pin.length >= MIN_LENGTH) { "PIN must be at least $MIN_LENGTH digits" }
         val salt = PinHash.newSalt()
-        prefs.edit(commit = true) {
-            putString(KEY_SALT, encode(salt))
-            putString(KEY_HASH, encode(PinHash.of(pin, salt)))
-        }
+        stored.write(salt, PinHash.of(pin, salt))
     }
 
     fun verify(pin: String): Boolean {
-        val salt = prefs.getString(KEY_SALT, null)?.let(::decode) ?: return false
-        val expected = prefs.getString(KEY_HASH, null)?.let(::decode) ?: return false
+        val salt = stored.salt() ?: return false
+        val expected = stored.hash() ?: return false
         return PinHash.matches(pin, salt, expected)
     }
 
@@ -46,17 +40,18 @@ class PinLock(context: Context) {
      */
     fun clearIfVerified(pin: String): Boolean {
         if (!verify(pin)) return false
-        prefs.edit(commit = true) {
-            remove(KEY_SALT)
-            remove(KEY_HASH)
-        }
+        stored.clear()
         return true
     }
 
-    private fun encode(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
-
-    private fun decode(value: String): ByteArray? =
-        runCatching { Base64.getDecoder().decode(value) }.getOrNull()
+    /**
+     * Removes the stored PIN salt and hash from SharedPreferences. This is a
+     * non-verifying, single-shot operation intended for recovery (e.g. a forgotten
+     * PIN on a device-owner phone). Callers MUST verify the current PIN first —
+     * this does not re-enter any lockout counter. Returns true if the keys were
+     * present and removed.
+     */
+    fun clear(): Boolean = stored.clear()
 
     companion object {
         const val MIN_LENGTH = 6

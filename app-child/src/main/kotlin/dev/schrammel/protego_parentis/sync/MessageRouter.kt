@@ -90,6 +90,8 @@ internal class MessageRouter(
     /** A handler function: takes the message and the sender's roster-established identity. */
     private typealias Handler = (SyncMessage, SyncRole?, DeviceId) -> Boolean
 
+    private val pinRecovery = PinRecoveryHandler(appContext)
+
     private val childRoutes: Map<SyncMessageType, Handler> = mapOf(
         SyncMessageType.REQUEST_DECIDED to { m, _, _ -> requestSync.applyDecision(m) },
         SyncMessageType.BONUS_GRANTED to { m, _, _ -> childCommand.applyBonus(m) },
@@ -112,6 +114,7 @@ internal class MessageRouter(
         SyncMessageType.STATE_OPS to { m, r, d -> replica.applyStateOps(m, r, d) },
         SyncMessageType.STATE_DIGEST to { m, _, _ -> replica.compareDigest(m) },
         SyncMessageType.STATE_REPAIR to { m, _, _ -> replica.answerRepair(m) },
+        SyncMessageType.PIN_RECOVERY_APPROVED to { m, _, _ -> pinRecovery.applyApproval(m) },
         // A child phone is the only source of these; hearing one back means a
         // second child device shares the family topic, which is not supported yet.
         // An announcement has already done its work in the roster by this point.
@@ -130,6 +133,8 @@ internal class MessageRouter(
         SyncMessageType.POLICY_SNAPSHOT to ::unhandled,
         SyncMessageType.APP_INVENTORY to ::unhandled,
         SyncMessageType.DIAGNOSTICS_REPORT to ::unhandled,
+        // A child raises this; hearing one back is a second child on the topic.
+        SyncMessageType.PIN_RECOVERY_REQUESTED to ::unhandled,
     )
 
     private val parentRoutes: Map<SyncMessageType, Handler> = mapOf(
@@ -174,6 +179,9 @@ internal class MessageRouter(
         SyncMessageType.APP_INVENTORY_REQUESTED to ::unhandled,
         SyncMessageType.PLACE_CREATE_REQUESTED to ::unhandled,
         SyncMessageType.DIAGNOSTICS_REQUESTED to ::unhandled,
+        SyncMessageType.PIN_RECOVERY_REQUESTED to { m, _, d -> pinRecovery.rememberRequest(m, d) },
+        // A parent answers this; hearing one back is a second parent on the topic.
+        SyncMessageType.PIN_RECOVERY_APPROVED to ::unhandled,
     )
 
     /** The message is not this role's to act on. */

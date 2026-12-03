@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.PackageName
 import dev.schrammel.protego_parentis.model.ScheduleBlock
 import dev.schrammel.protego_parentis.model.ScheduleId
@@ -137,7 +139,22 @@ class ScheduleStore(context: Context) {
     fun active(): List<ScheduleBlock> =
         schedules.filter { it.enabled }.mapNotNull { it.toDomain() }
 
-    private fun encode(schedules: List<StoredSchedule>): String =
+    companion object {
+
+    private fun JSONArray?.toIntSet(): Set<Int> =
+        this?.let { array -> (0 until array.length()).map(array::optInt).toSet() }.orEmpty()
+
+    private fun JSONArray?.toStringSet(): Set<String> =
+        this?.let { array ->
+            (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+        }.orEmpty().toSet()
+
+        // Shared across instances (see DecodeCache): screens and the per-poll
+        // replication classes each build their own store, so a cache held
+        // per instance would almost never be warm.
+        private val schedulesCache = DecodeCache<List<StoredSchedule>>()
+
+    internal fun encode(schedules: List<StoredSchedule>): String =
         JSONArray(
             schedules.map { schedule ->
                 JSONObject().apply {
@@ -155,13 +172,7 @@ class ScheduleStore(context: Context) {
             },
         ).toString()
 
-    private fun decode(raw: String?): List<StoredSchedule> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.let(::fromJson)
-        }
-    }
+    internal fun decode(raw: String?): List<StoredSchedule> = decodeJsonArray(raw, ::fromJson)
 
     private fun fromJson(json: JSONObject): StoredSchedule? {
         val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return null
@@ -174,33 +185,18 @@ class ScheduleStore(context: Context) {
             packages = json.optJSONArray(KEY_PACKAGES).toStringSet(),
             // Anything unrecognised reads as exclusive, which is both the old
             // behaviour and the safer of the two: it pauses more, not less.
-            mode = ScheduleBlock.Mode.entries
-                .firstOrNull { it.name == json.optString(KEY_MODE) }
+            mode = enumOrNull<ScheduleBlock.Mode>(json.optString(KEY_MODE))
                 ?: ScheduleBlock.Mode.EXCLUSIVE,
             enabled = json.optBoolean(KEY_ENABLED, true),
             // Anything unrecognised, including absent, reads as custom — every
             // schedule saved before this field existed was somebody's own
             // window, never bedtime.
-            kind = ScheduleBlock.Kind.entries
-                .firstOrNull { it.name == json.optString(KEY_KIND) }
+            kind = enumOrNull<ScheduleBlock.Kind>(json.optString(KEY_KIND))
                 ?: ScheduleBlock.Kind.CUSTOM,
             parityAnchorEpochDay = json.takeIf { it.has(KEY_PARITY_ANCHOR) }?.optLong(KEY_PARITY_ANCHOR),
         )
     }
 
-    private fun JSONArray?.toIntSet(): Set<Int> =
-        this?.let { array -> (0 until array.length()).map(array::optInt).toSet() }.orEmpty()
-
-    private fun JSONArray?.toStringSet(): Set<String> =
-        this?.let { array ->
-            (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
-        }.orEmpty().toSet()
-
-    companion object {
-        // Shared across instances (see DecodeCache): screens and the per-poll
-        // replication classes each build their own store, so a cache held
-        // per instance would almost never be warm.
-        private val schedulesCache = DecodeCache<List<StoredSchedule>>()
 
         /** The one schedule id [ScheduleStore] and its screens treat specially. */
         const val BEDTIME_ID = "bedtime"

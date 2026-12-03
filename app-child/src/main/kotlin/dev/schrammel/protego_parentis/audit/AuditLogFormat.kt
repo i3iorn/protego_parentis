@@ -1,5 +1,7 @@
 package dev.schrammel.protego_parentis.audit
 
+import dev.schrammel.protego_parentis.decodeJsonArray
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.AuditChain
@@ -65,13 +67,7 @@ object AuditLogFormat {
     }
 
     /** Every entry, oldest first. */
-    fun decodeAll(raw: String?): List<AuditEntry> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.let(::fromJson)
-        }
-    }
+    fun decodeAll(raw: String?): List<AuditEntry> = decodeJsonArray(raw, ::fromJson)
 
     fun encode(entries: List<AuditEntry>): String =
         JSONArray(entries.map(::toJson)).toString()
@@ -98,9 +94,9 @@ object AuditLogFormat {
 
         // An unknown action means a newer build wrote this row. Skip it rather
         // than rendering a line the reader cannot interpret.
-        val action = AuditAction.entries.firstOrNull { it.name == json.optString(KEY_ACTION) }
+        val action = enumOrNull<AuditAction>(json.optString(KEY_ACTION))
             ?: return null
-        val actor = AuditActor.entries.firstOrNull { it.name == json.optString(KEY_ACTOR) }
+        val actor = enumOrNull<AuditActor>(json.optString(KEY_ACTOR))
             ?: return null
 
         return AuditEntry(

@@ -30,6 +30,7 @@ class NotificationKindTest {
                 NotificationKind.DEVICE_REMOVED,
                 NotificationKind.FAMILY_DISBANDED,
                 NotificationKind.AUDIT_TAMPER,
+                NotificationKind.PIN_RECOVERY_REQUESTED,
             ),
             NotificationKind.entries.filterNot { it.optional }.toSet(),
         )
@@ -40,7 +41,7 @@ class NotificationKindTest {
         assertEquals(
             "a new notification should be silenceable unless it tells somebody they are being " +
                 "watched, or that the family's trust boundary just changed",
-            NotificationKind.entries.size - 7,
+            NotificationKind.entries.size - 8,
             NotificationKind.entries.count { it.optional },
         )
     }

@@ -1,12 +1,15 @@
 package dev.schrammel.protego_parentis.ui
 
 import android.app.Activity
+import android.content.Context
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.annotation.StyleRes
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.ui.rules.RuleWriteKind
@@ -91,6 +94,30 @@ internal fun Activity.sectionHeader(text: String): TextView = TextView(this).app
     setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_sm))
 }
 
+/**
+ * A heading inside a screen's own flow, tighter than [sectionHeader] because it
+ * belongs to the block below it rather than opening a new section.
+ *
+ * The rule editor, the requests screen and the schedules screen each rebuilt
+ * this identical view by hand. They may choose a different type appearance, but
+ * the padding and the accessibility heading are the same decision every time.
+ */
+internal fun Activity.subHeading(
+    text: String,
+    @StyleRes appearance: Int = R.style.TextAppearance_Dementor_Section,
+): TextView = TextView(this).apply {
+    this.text = text
+    isAccessibilityHeading = true
+    styleAs(appearance)
+    setPadding(0, dimen(R.dimen.section_spacing), 0, dimen(R.dimen.space_xxs))
+}
+
+/** The headline of a card, as opposed to [bodyText]'s supporting line. */
+internal fun Context.subtitleText(text: String): TextView = TextView(this).apply {
+    this.text = text
+    styleAs(R.style.TextAppearance_Dementor_Subtitle)
+}
+
 internal fun Activity.bodyText(text: String): TextView = TextView(this).apply {
     this.text = text
     styleAs(R.style.TextAppearance_Dementor_Body)
@@ -103,8 +130,8 @@ internal fun Activity.captionText(text: String): TextView = TextView(this).apply
     setPadding(0, dimen(R.dimen.space_hairline), 0, dimen(R.dimen.space_xs))
 }
 
-/** Role, PIN, join — first-time setup's fixed sequence, for [stepIndicator]. */
-internal const val ONBOARDING_STEPS = 3
+/** Role, PIN, owner, join — first-time setup's fixed sequence, for [stepIndicator]. */
+internal const val ONBOARDING_STEPS = 4
 
 /**
  * "Step 2 of 3," for the handful of screens that only ever run back-to-back
@@ -212,6 +239,27 @@ internal fun Activity.statRow(label: String, value: String): LinearLayout =
  * didn't". [duration] defaults to the ordinary case; pass `Toast.LENGTH_LONG`
  * for a message worth more time to read, such as an error explaining itself.
  */
+
+/**
+ * A small state marker at the end of a row: a coloured dot and one word.
+ *
+ * Not a background pill — the app's rows are plain text over cards, and a
+ * floating capsule on top of that reads as a different design language. A dot
+ * takes its colour from the state (green on, amber off, red broken) and stays
+ * legible at a glance, which is the whole job.
+ */
+internal fun Activity.statusChip(text: String, color: Int): TextView =
+    TextView(this).apply {
+        // The dot is part of the text rather than a drawable: one view, no
+        // assets, and the screen reader reads the words and skips the glyph.
+        this.text = "\u25CF " + text
+        setTextColor(color)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER_VERTICAL
+        minWidth = dimen(R.dimen.touch_target)
+        contentDescription = text
+    }
+
 internal fun Activity.toast(message: String, duration: Int = Toast.LENGTH_SHORT) =
     Toast.makeText(this, message, duration).show()
 

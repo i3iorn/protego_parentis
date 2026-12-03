@@ -81,6 +81,31 @@ class FamilyDevicesActivityTest {
         assertTrue(RosterStore(context).devices.none { it.id == childId })
     }
 
+    @Test
+    fun `a pending phone is visible in read-only, but deciding waits for the pin`() {
+        // The rc-era regression this pins: a parent who has not unlocked this
+        // visit used to see an empty waiting section while a phone stood at
+        // the door — which reads as "not pending, not known" and stops every
+        // fresh enrolment cold. Seeing is read-only; deciding is not.
+        RosterStore(context).notice(pending(SyncRole.CHILD))
+        ParentSession.lock()
+        val activity = Robolectric.buildActivity(FamilyDevicesActivity::class.java).setup().get()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val approve = requireNotNull(
+            findButton(activity.window.decorView, activity.getString(R.string.devices_approve)),
+        ) { "a pending phone must be visible without unlocking the visit" }
+
+        approve.performClick()
+        assertEquals(
+            "approving from a read-only visit must ask for the PIN first",
+            PinActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
+        assertTrue(RosterStore(context).devices.none { it.id == childId })
+        ParentSession.unlock()
+    }
+
     private fun pending(role: SyncRole) = PendingDevice(
         id = childId,
         name = "Second phone",

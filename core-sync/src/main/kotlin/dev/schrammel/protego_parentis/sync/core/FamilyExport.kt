@@ -6,14 +6,21 @@ import java.util.Base64
 /**
  * Everything a family needs to bring a new (or wiped) phone back into the fold.
  *
- * The family token, the passphrase that unlocks it, and the relay's own
- * credentials if the relay demands any. With those three a phone rejoins the
- * topic exactly as a phone joining by code and passphrase would — which is the
- * point: migration must not be a back door. The phone's signing key is
- * deliberately **not** part of an export, so a restored phone arrives as a new
- * device, waits in the enrolment queue and is approved by a parent like any
- * other newcomer. One export file therefore cannot impersonate the phone that
- * wrote it.
+ * The family token, the passphrase that unlocks it, the relay's own
+ * credentials if the relay demands any, and the child's sealed glucose
+ * configuration. With those a phone rejoins the topic exactly as a phone
+ * joining by code and passphrase would — which is the point: migration must
+ * not be a back door. The phone's signing key is deliberately **not** part of
+ * an export, so a restored phone arrives as a new device, waits in the
+ * enrolment queue and is approved by a parent like any other newcomer. One
+ * export file therefore cannot impersonate the phone that wrote it.
+ *
+ * The glucose entry rides along even though [NightscoutStore] is sealed with
+ * the device key and never replicated: replication cannot carry it to a phone
+ * that has never seen the family, and a wiped phone would otherwise come back
+ * with no glucose source and no error explaining why. The token is carried as
+ * a plaintext field inside the payload, which is itself sealed with the export
+ * passphrase, and re-sealed with the device key on restore.
  *
  * The file itself is sealed with its own passphrase — not necessarily the
  * family's — because it is the one artifact likely to be emailed, messaged or
@@ -30,6 +37,10 @@ data class FamilyExport(
     val relayPassword: String = "",
     /** A name to suggest for the phone being restored, or empty. */
     val deviceName: String = "",
+    /** The sealed glucose endpoint's URL, or empty when the phone has none. */
+    val glucoseBaseUrl: String = "",
+    /** The glucose token, in plaintext inside the sealed payload; empty when none. */
+    val glucoseToken: String = "",
 )
 
 /**
@@ -49,12 +60,12 @@ data class FamilyExport(
  */
 object FamilyExports {
 
-    private const val PREFIX = "DEP1"
+    private const val PREFIX = "DEP2"
     private const val SALT_BYTES = 16
     private const val FIELD_SEPARATOR = '\u001F'
 
     /** Fixed field order of the sealed payload; versioned by [PREFIX]. */
-    private const val FIELD_COUNT = 8
+    private const val FIELD_COUNT = 10
 
     /**
      * Seals an export into a self-contained file body.
@@ -123,6 +134,8 @@ object FamilyExports {
         export.relayUsername,
         export.relayPassword,
         export.deviceName,
+        export.glucoseBaseUrl,
+        export.glucoseToken,
     ).joinToString(FIELD_SEPARATOR.toString()) { escape(it) }
 
     private fun decodePayload(payload: String): FamilyExport? {
@@ -140,6 +153,8 @@ object FamilyExports {
             relayUsername = values[5],
             relayPassword = values[6],
             deviceName = values[7],
+            glucoseBaseUrl = values[8],
+            glucoseToken = values[9],
         )
     }
 

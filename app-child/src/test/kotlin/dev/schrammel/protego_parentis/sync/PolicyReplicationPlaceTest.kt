@@ -181,5 +181,4 @@ class PolicyReplicationPlaceTest {
         assertTrue(ContextRuleStore(context).places.isEmpty())
     }
 
-    private fun seededRandom() = kotlin.random.Random(42)
 }

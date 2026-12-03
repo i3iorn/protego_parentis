@@ -583,6 +583,7 @@
     <string name="pin_hint">PIN-kod</string>
     <string name="pin_continue">Fortsätt</string>
     <string name="pin_wrong">Fel PIN-kod.</string>
+    <string name="pin_check_failed">Kunde inte kontrollera PIN-koden. Försök igen i ett ögonblick.</string>
     <plurals name="pin_locked_out">
         <item quantity="one">För många fel. Vänta %d sekund.</item>
         <item quantity="other">För många fel. Vänta %d sekunder.</item>
@@ -641,6 +642,18 @@
 
     <!-- Vilken sida av familjen den här installationen är. -->
     <string name="onboarding_step">Steg %1$d av %2$d</string>
+    <!-- Enhetens ägare: den begränsade telefonen behöver behörigheten för att något ska verkställas. -->
+    <string name="owner_title">Enhetens ägare</string>
+    <string name="owner_status_yes">Den här telefonen är enhetens ägare. Allt programmet verkställer backas upp av systemet.</string>
+    <string name="owner_status_no">Den här telefonen är inte enhetens ägare ännu.</string>
+    <string name="owner_why">Utan den här behörigheten kan programmet bara fråga och varna – det kan inte pausa appar, blockera avinstallation eller låsa telefonen. Gränserna ser ut att gälla men inget verkställer dem. Ett enda kommando från en dator ger behörigheten, och det behöver bara göras en gång.</string>
+    <string name="owner_how">På en dator med den här telefonen inkopplad och USB-felsökning på:</string>
+    <string name="owner_recheck">Jag körde kommandot – kontrollera igen</string>
+    <string name="owner_recheck_hint">Ge behörigheten innan ett Google-konto läggs till på telefonen – Android nekar den på en enhet som har ett. Du kan också komma tillbaka hit senare via Inställningar.</string>
+    <string name="owner_copy">Kopiera kommandot</string>
+    <string name="owner_copied">Kommandot kopierades.</string>
+    <string name="owner_continue">Fortsätt</string>
+    <string name="owner_later">Du kan hoppa över det här – programmet fungerar som familjemedlem ändå, det verkställer bara inget. Bandet ovan säger det tills behörigheten finns.</string>
     <string name="role_title">Vems telefon är det här?</string>
     <string name="role_intro">Dementor Watch är en app med två uppgifter. Välj den som passar den här telefonen.</string>
     <string name="role_child_header">Telefonen med gränserna</string>
@@ -739,6 +752,18 @@
     <string name="audit_bonus_granted">Gav %1$s extra på %2$s</string>
     <string name="audit_bonus_cleared">Tog bort dagens extratid</string>
     <string name="audit_pin_changed">PIN-koden ändrades</string>
+    <string name="audit_recovery_code_used">Reglerna låstes upp med återställningskoden</string>
+    <string name="audit_recovery_code_changed">En ny återställningskod skapades</string>
+    <string name="audit_pin_recovery_approved">PIN-koden på %s återställdes efter föräldragodkännande</string>
+
+    <!-- PIN-återställning över synk: förälderns sida. -->
+    <string name="recovery_notification_title">Begäran om förlorad PIN-kod</string>
+    <string name="recovery_notification_body">%1$s har tappat bort sin PIN-kod och ber en förälder godkänna en återställning.</string>
+    <string name="inbox_recovery_title">En telefon har tappat sin PIN-kod</string>
+    <string name="inbox_recovery_body">%1$s ber att få återställa sin föräldra-PIN. Godkänn med din egen PIN-kod så kan den som håller telefonen välja en ny.</string>
+    <string name="inbox_recovery_approve">Godkänn med din PIN-kod</string>
+    <string name="inbox_recovery_approved">Återställning godkänd. Ange den nya PIN-koden på den telefonen.</string>
+    <string name="notify_pin_recovery">Begäran om förlorad PIN-kod</string>
     <string name="audit_sync_on">Familjeanslutning påslagen</string>
     <string name="audit_sync_off">Familjeanslutning avstängd</string>
     <string name="audit_tamper_on">Nedlåsning påslagen</string>
@@ -875,6 +900,7 @@
     <string name="devices_fingerprint">Fingeravtryck</string>
     <string name="devices_no_identity">Inte tillgängligt</string>
     <string name="devices_fingerprint_hint">Läs upp den här koden när du godkänner telefonen på en annan. Om koderna skiljer sig, godkänn inte.</string>
+    <string name="devices_version">Version</string>
     <string name="devices_rename_this">Byt namn på den här telefonen</string>
     <string name="devices_renamed">Namnet ändrat. De andra telefonerna ser det snart.</string>
     <string name="devices_waiting">Väntar på godkännande</string>
@@ -980,6 +1006,21 @@
     <string name="pin_biometric_subtitle">Använd fingeravtryck eller ansikte i stället för PIN-koden.</string>
     <string name="pin_biometric_use_pin">Använd PIN-kod</string>
     <string name="pin_biometric_retry">Använd fingeravtryck eller ansikte</string>
+
+    <!-- Nödkoden: visas en gång när PIN-koden skapas, används om PIN-koden tappas bort. -->
+    <string name="pin_recover_code">Återställ med kod</string>
+    <string name="pin_lost_pin">Tappat bort PIN-koden? Fråga en förälder</string>
+    <string name="pin_recovery_requested">Föräldrarna har meddelats.</string>
+    <string name="pin_recover_prompt">Ange din återställningskod.</string>
+    <string name="recovery_code_title">Återställningskod</string>
+    <string name="recovery_code_show_once">Skriv ner koden och förvara den säkert. Den visas bara den här ena gången; den låser upp reglerna om PIN-koden skulle tappas bort.</string>
+    <string name="recovery_code_copy">Kopiera</string>
+    <string name="recovery_code_done">Klar</string>
+    <string name="recovery_wrong">Koden stämmer inte.</string>
+    <plurals name="recovery_locked_out">
+        <item quantity="one">För många felaktiga koder. Vänta %d sekund.</item>
+        <item quantity="other">För många felaktiga koder. Vänta %d sekunder.</item>
+    </plurals>
 
     <string name="biometric_header">Fingeravtryck eller ansikte</string>
     <string name="biometric_enable">Tillåt fingeravtryck eller ansikte i stället för PIN-koden</string>
@@ -1203,6 +1244,22 @@
     <string name="restore_bad_file">Den filen är inte en familjeexport.</string>
     <string name="restore_open_failed">Exporten gick inte att öppna — stämmer lösenfrasen, och är filen hel?</string>
     <string name="restore_done">Familjen återställd. Den här telefonen väntar nu på en förälders godkännande, som vilken ny telefon som helst.</string>
+    <string name="drawer_search_hint">Hoppa till…</string>
+    <string name="drawer_no_match">Inget med det namnet. Testa en del av ett ord.</string>
+    <string name="backend_last_response">Reläets senaste svar</string>
+    <string name="backend_credentials_not_stored">Telefonen kunde inte lagra uppgifterna säkert, så inget sparades. De används inte.</string>
+    <string name="backend_auth_reachable">Reläet godtar dessa uppgifter.</string>
+    <string name="backend_auth_unreachable">Reläet godtog inte dessa uppgifter.</string>
+
+    <string name="parent_inbox_inline_header">Väntar på svar</string>
+    <string name="parent_inbox_more">%1$d fler väntar — öppna inkorgen</string>
+    <string name="rules_state_on">På</string>
+    <string name="rules_state_off">Av</string>
+    <string name="rules_tutorial_row_detail">Genomgångna exempel på vad regelkombinationer blir</string>
+    <string name="web_browser_summary">%1$d blockerade adresser, %2$d tillåtna, pausa icke-hanterade webbläsare: %3$s</string>
+    <string name="inbox_empty_detail">Förfrågningar barnet skickar hamnar här tills de går ut.</string>
+    <string name="inbox_answered_approved">Godkänt. Barnets telefon lägger på tiden så snart den är online.</string>
+    <string name="inbox_answered_denied">Nekat. Motiveringen följde med svaret.</string>
     <string name="audit_backend_changed">Meddelanden går nu via %1$s</string>
 
     <string name="join_no_keystore">Telefonen vill inte lagra lösenfrasen säkert, så den har inte sparats. Det brukar lösa sig när skärmlåset ställts in på nytt.</string>
@@ -1540,4 +1597,16 @@
     <string name="lock_status_opens_at">Öppnas igen kl %1$s</string>
     <string name="lock_status_countdown">%1$s — kl %2$s</string>
     <string name="lock_status_remaining">Tid kvar på enheten: %1$s</string>
+    <string name="rules_share_export">Exportera regler</string>
+    <string name="rules_share_export_detail">Spara barnets kompletta regelsett som en fil att dela med en annan familj</string>
+    <string name="rules_share_import">Importera regler</string>
+    <string name="rules_share_import_detail">Använd ett regelsett som en annan familj har delat. Det ersätter motsvarande regler och l\u00e4gger till sina kategorier, scheman, platser och automatiska godk\u00e4nnanden.</string>
+    <string name="rules_share_import_summary">%1$d kontextregler, %2$d kategorier, %3$d scheman, %4$d platser, %5$d automatiska godk\u00e4nnanden</string>
+    <string name="rules_share_import_note">Filen kan inneh\u00e5lla platsnamn och platser. Glukosregler kr\u00e4ver att den mottagande familjen sj\u00e4lv kopplar sitt Nightscout-konto innan de kan l\u00f6sa ut.</string>
+    <string name="rules_share_pick_child">Vilket barns regler?</string>
+    <string name="rules_share_no_child">Inget hanterat barn \u00e4nnu</string>
+    <string name="rules_share_nothing">Inga regler har kommit fram f\u00f6r det h\u00e4r barnet \u00e4nnu</string>
+    <string name="rules_share_bad_file">Filen \u00e4r inte ett regelsett som appen f\u00f6rst\u00e5r</string>
+    <string name="rules_share_done">Klart</string>
+    <string name="rules_share_file_error">Kunde inte skriva filen</string>
 </resources>

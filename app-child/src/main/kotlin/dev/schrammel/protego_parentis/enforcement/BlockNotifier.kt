@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.enforcement
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.schrammel.protego_parentis.ensureNotificationChannel
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
@@ -48,14 +48,11 @@ class BlockNotifier(context: Context) {
         // it, so the value is repeated here): re-creating an existing channel
         // with identical settings is a no-op, and a second channel would ask
         // the child to manage two switches for one story.
-        notifications.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                appContext.getString(R.string.warning_channel_name),
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = appContext.getString(R.string.warning_channel_description)
-            },
+        appContext.ensureNotificationChannel(
+            id = CHANNEL_ID,
+            name = R.string.warning_channel_name,
+            description = R.string.warning_channel_description,
+            importance = NotificationManager.IMPORTANCE_HIGH,
         )
     }
 

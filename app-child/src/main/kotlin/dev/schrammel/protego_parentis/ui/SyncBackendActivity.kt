@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -22,6 +23,7 @@ import dev.schrammel.protego_parentis.sync.SyncGraph
 import dev.schrammel.protego_parentis.sync.core.FamilyToken
 import dev.schrammel.protego_parentis.sync.core.FamilyTokens
 import dev.schrammel.protego_parentis.sync.core.TransportKind
+import dev.schrammel.protego_parentis.sync.LastServerResponse
 import dev.schrammel.protego_parentis.sync.NtfyCredentials
 
 /**
@@ -53,6 +55,9 @@ class SyncBackendActivity : ParentGatedActivity() {
 
     /** Null until a test has been run in this visit. */
     private var testResult: String? = null
+
+    /** Whether the last test — typed or stored credentials — reached the relay. */
+    private var lastReachable: Boolean? = null
 
     /** Auth type selector and inputs (persisted across renders). */
     private lateinit var authTypeRadioGroup: RadioGroup
@@ -240,6 +245,29 @@ class SyncBackendActivity : ParentGatedActivity() {
                 addView(captionText(getString(R.string.backend_token_detail)))
                 addView(usernameInput)
                 addView(passwordInput)
+
+                // The box itself says what the last test found: green when the
+                // relay answered with these credentials, red when it did not.
+                // Untouched until something was tested — an untested box says
+                // nothing rather than guessing.
+                lastReachable?.let { reachable ->
+                    val color = getColor(if (reachable) R.color.state_ok else R.color.state_critical)
+                    addView(
+                        View(this@SyncBackendActivity).apply {
+                            setBackgroundColor(color)
+                            layoutParams = LinearLayout.LayoutParams(MATCH, dimen(R.dimen.space_xs))
+                                .apply { topMargin = dimen(R.dimen.space_sm) }
+                        },
+                    )
+                    addView(
+                        captionText(
+                            getString(
+                                if (reachable) R.string.backend_auth_reachable
+                                else R.string.backend_auth_unreachable,
+                            ),
+                        ).apply { setTextColor(color) },
+                    )
+                }
             },
         )
 
@@ -250,6 +278,18 @@ class SyncBackendActivity : ParentGatedActivity() {
             },
         )
         testResult?.let { column.addView(captionText(it)) }
+
+        // A refused sync and a broken one look identical from the app's side;
+        // the difference lives in the response itself — which proxy answered,
+        // what it said. Small link rather than a permanent panel: it is
+        // debugging help, not furniture.
+        LastServerResponse.peek()?.let { snapshot ->
+            column.addView(
+                captionText(getString(R.string.backend_last_response)).apply {
+                    setOnClickListener { showLastResponse(snapshot) }
+                },
+            )
+        }
 
         column.addView(
             actionButton().apply {
@@ -300,18 +340,63 @@ class SyncBackendActivity : ParentGatedActivity() {
      */
     private fun test() {
         val token = proposed() ?: return
+        // Read what was typed BEFORE re-rendering: render() resets the auth
+        // selection from the stored credentials, and the stored ones are
+        // precisely what has not been saved yet.
+        val credentials = typedCredentials()
         testResult = getString(R.string.backend_testing)
         render()
 
         // Test with what was typed, so a wrong password is caught here rather
         // than after it has been saved as the family's credentials.
-        sync.testReachable(token, typedCredentials()) { result ->
+        sync.testReachable(token, credentials) { result ->
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                lastReachable = result == "reachable"
                 testResult = getString(R.string.backend_test_result, result)
                 render()
             }
         }
+    }
+
+    /**
+     * What the relay actually answered, in a scrollable, monospace view.
+     *
+     * Monospace because status lines, headers and JSON bodies read better in
+     * columns; selectable because a response is exactly what a support
+     * conversation wants pasted into it. No credentials are in here by
+     * construction — [LastServerResponse] drops them.
+     */
+    private fun showLastResponse(snapshot: LastServerResponse.Snapshot) {
+        val text = buildString {
+            appendLine(snapshot.request)
+            appendLine(
+                when {
+                    snapshot.status >= 0 -> "status ${snapshot.status} (${snapshot.phase})"
+                    else -> "no response (${snapshot.phase})"
+                },
+            )
+            if (snapshot.headers.isNotBlank()) {
+                appendLine()
+                appendLine(snapshot.headers)
+            }
+            if (snapshot.body.isNotBlank()) {
+                appendLine()
+                appendLine(snapshot.body)
+            }
+        }
+        val view = TextView(this).apply {
+            setText(text)
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            val pad = dimen(R.dimen.screen_padding)
+            setPadding(pad, pad, pad, 0)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.backend_last_response)
+            .setView(android.widget.ScrollView(this).apply { addView(view) })
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     /** The credentials currently on screen, in the mode the radio buttons select. */
@@ -347,11 +432,23 @@ class SyncBackendActivity : ParentGatedActivity() {
     private fun confirmMove() {
         val token = proposed() ?: return
 
-        confirmDialog(
-            R.string.backend_save,
-            getString(R.string.backend_move_confirm, FamilyTokens.encode(token)),
-            R.string.backend_save,
-        ) {
+        // Changing the address re-issues the family code and needs a warning.
+        // Saving credentials on the address the family already uses changes
+        // nothing anyone else can see — it just saves, and the tint below says
+        // whether the relay accepted them.
+        val previous = config.load()
+        val moves = token.kind != previous.transport ||
+            token.serverUrl != previous.serverUrl ||
+            token.topic != previous.topic
+        if (moves) {
+            confirmDialog(
+                R.string.backend_save,
+                getString(R.string.backend_move_confirm, FamilyTokens.encode(token)),
+                R.string.backend_save,
+            ) {
+                move(token)
+            }
+        } else {
             move(token)
         }
     }
@@ -366,11 +463,33 @@ class SyncBackendActivity : ParentGatedActivity() {
             token.topic != previous.topic
         if (serverChanged) config.move(token)
 
-        config.saveCredentials(
-            token = tokenInput.text.toString().trim().takeIf { it.isNotBlank() },
-            username = usernameInput.text.toString().trim().takeIf { it.isNotBlank() },
-            password = passwordInput.text.toString().trim().takeIf { it.isNotBlank() },
-        )
+        val stored = saveSelectedCredentials(config, typedCredentials())
+        if (!stored) {
+            // Said rather than silent: a keystore that refused to seal leaves
+            // the family running without credentials, and the 403s that follow
+            // look exactly like the server having changed its mind.
+            toast(R.string.backend_credentials_not_stored)
+        } else {
+            // Verify against the store, not the intent: read back what was
+            // sealed and re-test the relay with exactly that. The box then
+            // says whether the family is, as of this save, authenticated —
+            // which is the thing the person pressing Save wants to know.
+            val savedSettings = config.load()
+            val savedIsEmpty = savedSettings.credentials is NtfyCredentials.None
+            val typedIsEmpty = typedCredentials() is NtfyCredentials.None
+            if (savedIsEmpty && !typedIsEmpty) {
+                toast(R.string.backend_credentials_not_stored)
+            } else {
+                sync.testReachable(token) { result ->
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        lastReachable = result == "reachable"
+                        testResult = getString(R.string.backend_test_result, result)
+                        render()
+                    }
+                }
+            }
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -418,4 +537,27 @@ class SyncBackendActivity : ParentGatedActivity() {
 
         fun intent(context: Context) = Intent(context, SyncBackendActivity::class.java)
     }
+}
+
+/**
+ * Which arguments [SyncConfigStore.saveCredentials] receives for the
+ * credentials [typed] describes — the mode the backend screen's radio selects,
+ * not whatever happens to sit in the pre-filled fields (which carry the STORED
+ * values from onCreate). Kept apart from the vault's sealing so a test can pin
+ * it without an AndroidKeyStore. A saved mode that differs from the shown one
+ * is the silent-failure shape: the deny-all relay drops every publish without
+ * an error, and the family "never sees" the other phone.
+ * [SyncConfigStore.saveCredentials] clears the store before writing, so
+ * selecting [NtfyCredentials.None] also erases a previous mode.
+ */
+internal fun credentialSaveArgs(typed: NtfyCredentials): Triple<String?, String?, String?> =
+    when (typed) {
+        is NtfyCredentials.Token -> Triple(typed.token, null, null)
+        is NtfyCredentials.Basic -> Triple(null, typed.username, typed.password)
+        NtfyCredentials.None -> Triple(null, null, null)
+    }
+
+internal fun saveSelectedCredentials(config: SyncConfigStore, typed: NtfyCredentials): Boolean {
+    val (token, username, password) = credentialSaveArgs(typed)
+    return config.saveCredentials(token = token, username = username, password = password)
 }

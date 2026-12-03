@@ -17,12 +17,25 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.appcompat.app.AlertDialog
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.audit.Audit
+import dev.schrammel.protego_parentis.diagnostics.DiagnosticEvent
+import dev.schrammel.protego_parentis.diagnostics.Diagnostics
+import dev.schrammel.protego_parentis.model.AuditAction
+import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.pin.PinVerifier
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.BiometricGate
 import dev.schrammel.protego_parentis.security.PinLock
+import dev.schrammel.protego_parentis.security.RecoveryAttempts
+import dev.schrammel.protego_parentis.security.RecoveryCode
+import dev.schrammel.protego_parentis.sync.PinRecoveryHandler
+import dev.schrammel.protego_parentis.sync.PinRecoveryStore
+import dev.schrammel.protego_parentis.sync.SyncConfigStore
+import dev.schrammel.protego_parentis.sync.SyncGraph
+import java.time.Instant
 import kotlin.time.Duration
 
 /**
@@ -46,10 +59,12 @@ import kotlin.time.Duration
 class PinActivity : DementorActivity() {
 
     /** Where we are in the sequence; which sequence depends on how we were launched. */
-    private enum class Step { UNLOCK, VERIFY_EXISTING, CHOOSE_NEW, CONFIRM_NEW }
+    private enum class Step { UNLOCK, VERIFY_EXISTING, CHOOSE_NEW, CONFIRM_NEW, RECOVERY_CODE }
 
     private lateinit var verifier: PinVerifier
     private lateinit var biometrics: BiometricGate
+    private lateinit var recoveryCode: RecoveryCode
+    private lateinit var recoveryAttempts: RecoveryAttempts
 
     private lateinit var prompt: TextView
 
@@ -76,10 +91,19 @@ class PinActivity : DementorActivity() {
     /** Null until the layout is built; absent entirely when nothing is on offer. */
     private var biometricButton: Button? = null
 
+    /** True when this visit began with a PIN already set — i.e. a rotation, not a first set. */
+    private var replacingExistingPin = false
+
+    /** Whether the family relay is configured, which decides if parents can be asked. */
+    private val syncUsable: Boolean by lazy { SyncConfigStore(this).load().isUsable }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         verifier = PinVerifier(this)
         biometrics = BiometricGate(this)
+        recoveryCode = RecoveryCode(this)
+        recoveryAttempts = RecoveryAttempts(this)
+        replacingExistingPin = verifier.isSet
 
         // The PIN screen must not appear in the recents thumbnail.
         window.setFlags(
@@ -130,10 +154,18 @@ class PinActivity : DementorActivity() {
                     // passed to its constructor below — same reason as
                     // verify()'s own doc comment for taking the commit off it.
                     verifying = true
-                    Background.load(this@PinActivity, { verifier.recordBiometricSuccess() }) {
-                        verifying = false
-                        succeed()
-                    }
+                    Background.load(
+                        this@PinActivity,
+                        { verifier.recordBiometricSuccess() },
+                        onResult = {
+                            verifying = false
+                            succeed()
+                        },
+                        onError = {
+                            verifying = false
+                            toast(getString(R.string.pin_check_failed))
+                        },
+                    )
                 }
 
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
@@ -227,6 +259,37 @@ class PinActivity : DementorActivity() {
                     },
                 )
             }
+
+            // The break-glass path (docs/PIN-RECOVERY.md, mechanism B). Offered
+            // only while a code exists and only from the unlock step — it is an
+            // escape hatch for a lost PIN, not a second way to log in that
+            // competes with it for space. Recovering never changes the PIN: it
+            // unlocks the same session, and the change stays a verified step.
+            if (step == Step.UNLOCK && recoveryCode.isSet) {
+                addView(
+                    Button(context).apply {
+                        setText(R.string.pin_recover_code)
+                        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+                            .apply { topMargin = dimen(R.dimen.space_sm) }
+                        setOnClickListener { startRecovery() }
+                    },
+                )
+            }
+
+            // Mechanism A (docs/PIN-RECOVERY.md): when sync is configured, the
+            // parents can be asked. Their approval arrives with their own PIN
+            // behind it, so this button asks for help rather than granting
+            // anything — and a family with sync off still has the code above.
+            if (step == Step.UNLOCK && syncUsable) {
+                addView(
+                    Button(context).apply {
+                        setText(R.string.pin_lost_pin)
+                        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+                            .apply { topMargin = dimen(R.dimen.space_sm) }
+                        setOnClickListener { askParents() }
+                    },
+                )
+            }
         }
     }
 
@@ -255,6 +318,7 @@ class PinActivity : DementorActivity() {
                     if (onManagedPhone) R.string.pin_create_child else R.string.pin_create
 
                 Step.CONFIRM_NEW -> R.string.pin_confirm
+                Step.RECOVERY_CODE -> R.string.pin_recover_prompt
             },
         )
 
@@ -263,7 +327,12 @@ class PinActivity : DementorActivity() {
     }
 
     private fun onSubmit() {
-        if (verifying || rejectWhileLockedOut()) return
+        if (verifying) return
+        if (step == Step.RECOVERY_CODE) {
+            if (rejectWhileRecoveryLockedOut()) return
+        } else if (rejectWhileLockedOut()) {
+            return
+        }
 
         val entered = input.text.toString()
         input.setText("")
@@ -281,7 +350,108 @@ class PinActivity : DementorActivity() {
             Step.CHOOSE_NEW -> chooseNew(entered)
 
             Step.CONFIRM_NEW -> confirmNew(entered)
+
+            Step.RECOVERY_CODE -> verifyRecoveryCode(entered)
         }
+    }
+
+    private fun startRecovery() {
+        // The code is letters and digits, not the PIN's numbers-only keypad.
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        input.transformationMethod = PasswordTransformationMethod.getInstance()
+        step = Step.RECOVERY_CODE
+        updatePrompt()
+    }
+
+    /**
+     * Asks the parents over sync to approve wiping this lost PIN
+     * (docs/PIN-RECOVERY.md, mechanism A). The nonce is remembered here first:
+     * an approval only counts while it names this exact request, so whatever
+     * arrives later — or a captured copy arriving now — binds to a request
+     * that may already have been superseded.
+     */
+    private fun askParents() {
+        val handler = PinRecoveryHandler(this)
+        val nonce = handler.newNonce()
+        PinRecoveryStore(this).saveOpenRequest(nonce, Instant.now())
+        Background.load(
+            this,
+            { SyncGraph.get(this).publishPinRecoveryRequest(nonce) },
+            onResult = { _ ->
+                toast(getString(R.string.pin_recovery_requested))
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
+    }
+
+    // Leaving recovery mode is the system Back gesture: the activity finishes,
+    // the gate re-asks for the PIN, and the layout's numbers-only input is
+    // rebuilt fresh on the next visit.
+
+    /**
+     * Checks the break-glass code off the UI thread — [RecoveryCode.verify]'s
+     * 500,000 rounds of PBKDF2 are the reason this must never run inline — and
+     * records the attempt in the recovery counter, never the PIN's.
+     *
+     * Success unlocks the same session a correct PIN would, and changes
+     * nothing else: the code is a standing capability, not a token, and the
+     * PIN change remains an ordinary verified step. The audit line and the
+     * diagnostics event are the visible trace; the code itself never appears
+     * in either.
+     */
+    private fun verifyRecoveryCode(entered: String) {
+        verifying = true
+        Background.load(
+            this,
+            { recoveryCode.verify(entered) },
+            onResult = { matched ->
+                verifying = false
+                when {
+                    matched -> Background.load(
+                        this,
+                        {
+                            recoveryAttempts.recordSuccess()
+                            Diagnostics.record(this, DiagnosticEvent.RECOVERY_UNLOCKED)
+                            Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_USED)
+                        },
+                        onResult = {
+                            succeed()
+                        },
+                    )
+
+                    else -> {
+                        Background.load(
+                            this,
+                            {
+                                recoveryAttempts.recordFailure()
+                                Diagnostics.record(this, DiagnosticEvent.RECOVERY_ATTEMPT_FAILED)
+                            },
+                            onResult = {
+                                if (!rejectWhileRecoveryLockedOut()) {
+                                    toast(getString(R.string.recovery_wrong))
+                                }
+                            },
+                        )
+                    }
+                }
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
+    }
+
+    /** True when the recovery counter's own lockout is in force, having said how long is left. */
+    private fun rejectWhileRecoveryLockedOut(): Boolean {
+        val waiting = recoveryAttempts.lockoutRemaining()
+        if (waiting <= Duration.ZERO) return false
+        val seconds = waiting.inWholeSeconds.toInt()
+        toast(resources.getQuantityString(R.plurals.recovery_locked_out, seconds, seconds))
+        return true
     }
 
     /**
@@ -300,13 +470,21 @@ class PinActivity : DementorActivity() {
      */
     private fun verify(entered: String, onChecked: (Boolean) -> Unit) {
         verifying = true
-        Background.load(this, { verifier.verify(entered) }) { matched ->
-            verifying = false
-            if (!matched) {
-                if (!rejectWhileLockedOut()) toast(getString(R.string.pin_wrong))
-            }
-            onChecked(matched)
-        }
+        Background.load(
+            this,
+            { verifier.verify(entered) },
+            onResult = { matched ->
+                verifying = false
+                if (!matched) {
+                    if (!rejectWhileLockedOut()) toast(getString(R.string.pin_wrong))
+                }
+                onChecked(matched)
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
     }
 
     private fun chooseNew(entered: String) {
@@ -338,10 +516,66 @@ class PinActivity : DementorActivity() {
         // hashes through the same PBKDF2 cost and commits synchronously.
         verifying = true
         // Only now is any previous PIN replaced.
-        Background.load(this, { verifier.setNewPin(entered) }) {
-            verifying = false
-            succeed()
-        }
+        Background.load(
+            this,
+            {
+                verifier.setNewPin(entered)
+                // First set: the break-glass code comes into existence here.
+                // Rotation through a verified change: a fresh code replaces
+                // the old one, so a code an estranged co-parent may have
+                // written down dies with the PIN that authorised the change.
+                // Either way the new code exists in plain text for exactly
+                // one dialog, below — [RecoveryCode.rotate] hands it back
+                // here and nothing on the phone can produce it again.
+                recoveryCode.rotate()
+            },
+            onResult = { shown ->
+                verifying = false
+                if (replacingExistingPin) {
+                    Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_CHANGED)
+                }
+                showRecoveryCodeDialog(shown)
+            },
+            onError = {
+                verifying = false
+                toast(getString(R.string.pin_check_failed))
+            },
+        )
+    }
+
+    /**
+     * The one showing of the break-glass code.
+     *
+     * Shown as a dialog on top of this screen rather than a screen of its own,
+     * so Back dismisses it the same way it dismisses everything else and the
+     * flow continues where it was. Nothing else ever displays the code; it is
+     * not in the log, not in diagnostics, and not re-readable.
+     */
+    private fun showRecoveryCodeDialog(shown: String) {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.recovery_code_title)
+            .setMessage(R.string.recovery_code_show_once)
+            .setView(TextView(this).apply {
+                text = shown
+                styleAs(R.style.TextAppearance_Dementor_Title)
+                setTextIsSelectable(true)
+                val pad = dimen(R.dimen.screen_padding)
+                setPadding(pad, pad, pad, pad)
+            })
+            .setPositiveButton(R.string.recovery_code_copy) { _, _ ->
+                copy(shown)
+                succeed()
+            }
+            .setNegativeButton(R.string.recovery_code_done) { _, _ -> succeed() }
+            .setOnCancelListener { succeed() }
+            .show()
+    }
+
+    private fun copy(text: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        clipboard?.setPrimaryClip(
+            android.content.ClipData.newPlainText(getString(R.string.recovery_code_title), text),
+        )
     }
 
     /** True when a lockout is in force, having told the user how long is left. */

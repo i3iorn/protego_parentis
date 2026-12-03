@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
 import dev.schrammel.protego_parentis.model.Condition
 import dev.schrammel.protego_parentis.model.ContextRule
 import dev.schrammel.protego_parentis.model.Place
@@ -101,7 +102,47 @@ class ContextRuleStore(context: Context) {
 
     // ---------- encoding ----------
 
-    private fun encodeRules(rules: List<ContextRule>): String =
+    private fun encodePlaces(places: List<Place>): String =
+        JSONArray(
+            places.map { place ->
+                JSONObject().apply {
+                    put(KEY_ID, place.id.value)
+                    put(KEY_NAME, place.name)
+                    put(KEY_LAT, place.latitude)
+                    put(KEY_LON, place.longitude)
+                    put(KEY_RADIUS, place.radiusMetres)
+                }
+            },
+        ).toString()
+
+    private fun decodePlaces(raw: String?): List<Place> = decodeJsonArray(raw) { json ->
+        runCatching {
+            Place(
+                id = PlaceId(json.optString(KEY_ID)),
+                name = json.optString(KEY_NAME),
+                latitude = json.optDouble(KEY_LAT),
+                longitude = json.optDouble(KEY_LON),
+                // Clamped up, never rejected: a radius saved under an
+                // earlier, smaller MINIMUM_RADIUS_METRES must still
+                // decode, or raising the floor would silently drop every
+                // place that predates it — see clampedPlaceIds.
+                radiusMetres = maxOf(
+                    json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES),
+                    Place.MINIMUM_RADIUS_METRES,
+                ),
+            )
+        }.getOrNull()
+    }
+
+    private fun clampedPlaceIds(raw: String?): Set<PlaceId> = decodeJsonArray(raw) { json ->
+        val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return@decodeJsonArray null
+        val storedRadius = json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES)
+        PlaceId(id).takeIf { storedRadius < Place.MINIMUM_RADIUS_METRES }
+    }.toSet()
+
+    companion object {
+
+    internal fun encodeRules(rules: List<ContextRule>): String =
         JSONArray(
             rules.map { rule ->
                 JSONObject().apply {
@@ -124,14 +165,8 @@ class ContextRuleStore(context: Context) {
             }
         ).toString()
 
-    private fun decodeRules(raw: String?): List<ContextRule> {
-        val array = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull()
-            ?: return emptyList()
-
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            runCatching { decodeRule(json) }.getOrNull()
-        }
+    internal fun decodeRules(raw: String?): List<ContextRule> = decodeJsonArray(raw) { json ->
+        runCatching { decodeRule(json) }.getOrNull()
     }
 
     /**
@@ -167,57 +202,6 @@ class ContextRuleStore(context: Context) {
         )
     }
 
-    private fun encodePlaces(places: List<Place>): String =
-        JSONArray(
-            places.map { place ->
-                JSONObject().apply {
-                    put(KEY_ID, place.id.value)
-                    put(KEY_NAME, place.name)
-                    put(KEY_LAT, place.latitude)
-                    put(KEY_LON, place.longitude)
-                    put(KEY_RADIUS, place.radiusMetres)
-                }
-            },
-        ).toString()
-
-    private fun decodePlaces(raw: String?): List<Place> {
-        val array = runCatching { JSONArray(raw ?: return emptyList()) }.getOrNull()
-            ?: return emptyList()
-
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            runCatching {
-                Place(
-                    id = PlaceId(json.optString(KEY_ID)),
-                    name = json.optString(KEY_NAME),
-                    latitude = json.optDouble(KEY_LAT),
-                    longitude = json.optDouble(KEY_LON),
-                    // Clamped up, never rejected: a radius saved under an
-                    // earlier, smaller MINIMUM_RADIUS_METRES must still
-                    // decode, or raising the floor would silently drop every
-                    // place that predates it — see clampedPlaceIds.
-                    radiusMetres = maxOf(
-                        json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES),
-                        Place.MINIMUM_RADIUS_METRES,
-                    ),
-                )
-            }.getOrNull()
-        }
-    }
-
-    private fun clampedPlaceIds(raw: String?): Set<PlaceId> {
-        val array = runCatching { JSONArray(raw ?: return emptySet()) }.getOrNull()
-            ?: return emptySet()
-
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val storedRadius = json.optInt(KEY_RADIUS, Place.MINIMUM_RADIUS_METRES)
-            PlaceId(id).takeIf { storedRadius < Place.MINIMUM_RADIUS_METRES }
-        }.toSet()
-    }
-
-    private companion object {
         // Shared across instances (see DecodeCache): screens and the per-poll
         // replication classes each build their own store, so a cache held
         // per instance would almost never be warm.

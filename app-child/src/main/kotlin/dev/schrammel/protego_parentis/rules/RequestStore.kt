@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
 import dev.schrammel.protego_parentis.model.Request
 import dev.schrammel.protego_parentis.model.RequestId
 import dev.schrammel.protego_parentis.model.RequestState
@@ -65,11 +66,7 @@ class RequestStore(context: Context) {
     private fun read(): List<Request> =
         cache.get(prefs.getString(KEY_REQUESTS, null), ::decode)
 
-    private fun decode(raw: String?): List<Request> {
-        if (raw == null) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(::fromJson) }
-    }
+    private fun decode(raw: String?): List<Request> = decodeJsonArray(raw, ::fromJson)
 
     private fun write(requests: List<Request>) {
         prefs.edit {

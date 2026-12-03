@@ -28,6 +28,39 @@ on top of it is `app-child`'s `sync` package (ntfy relay by default).
 `core-provisioning` defines the QR payload *format* only — nothing builds one
 yet, so device owner still comes from `adb shell dpm set-device-owner`.
 
+The UI is built in Kotlin: there is **no `res/layout/` directory at all**, and
+each screen is one `Activity` subclass — almost all under `app-child`'s `ui`
+package (the two provisioning-mode activities live in `setup`). Don't look for
+a layout to edit, and don't add one for a small change — follow the
+programmatic view construction in the existing `ui/View*.kt` helpers. Only two
+locales ship (`en`, `sv`); see the localization invariant below.
+
+Rule screens share `RuleScopedActivity`: it resolves the `RuleScope` and runs
+the family check, and each screen implements `prepare()` for what must exist
+before the column is shown and `render()` for the target's current state.
+Exceptions stay on `ParentGatedActivity` — the picker resolves after its list
+exists, the category editor replaces the whole column, and the goal and
+device-control screens edit no ruleset. Settings rows are built with
+`ViewSettings.kt`'s `switchSettingRow` / `fixedSettingRow`. `PinLock` and
+`RecoveryCode` store through `SaltedHashStore`; their KDF cost, validation and
+constant-time comparison stay with each owner.
+
+## Repetition that is deliberate
+
+Do not "deduplicate" these: each merge would make a later change worse.
+
+- The launcher icon pair (`ic_launcher` / `ic_launcher_round`) and the empty
+  module `AndroidManifest.xml` files are platform requirements.
+- Equal string or dimension *values* under distinct keys ("Save" on several
+  forms, `16dp` for different layout roles) are separate translation and layout
+  decisions that must be free to diverge.
+- `PolicyReplication*Test` suites repeat their scenarios on purpose, so a
+  failure names the record type and property. Their delegates already share
+  wiring through `PolicyRecordReplication`; the per-record field mapping is the
+  part a reader needs to see.
+- `build.gradle.kts` blocks stay per module; there is no convention plugin until
+  a third module needs the same block or the configuration itself changes.
+
 ## Build / test
 
 Needs JDK 21+ on the path. Every module targets JVM 11 bytecode, and the
@@ -40,7 +73,7 @@ too — a method added after Java 11 will not compile even on a newer JDK.
 ./gradlew :core-policy:test      # one module
 ./gradlew test --tests "*RequestRulesTest*"                # one class, any module
 ./gradlew :core-policy:test --tests "*RequestRulesTest*"   # one class, one module
-./gradlew test lint              # what CI runs
+./gradlew test lint              # what CI verifies (as two separate workflows)
 ./gradlew build                  # test + lint + release assembly (see trap)
 ```
 
@@ -58,23 +91,24 @@ failure is deliberate; don't "fix" it.
 
 **Warnings are errors in all ten modules** (`allWarningsAsErrors`), `app-child`
 and the Android libraries included — an unused import or a deprecation fails
-the build, not just a review. (`README.md` still says "pure modules"; it is
-stale.)
+the build, not just a review. (`README.md`'s claim that only the pure modules
+do is stale.)
 
 ### Testing quirks
 
-- `app-child` unit tests run on **Robolectric**, pinned to API 36 in
-  `app-child/src/test/resources/robolectric.properties`, so a class that takes
-  a `Context` is testable without a device. The pin is deliberate and stays at
-  36: Robolectric only knows the API levels it shipped with, the app already
-  targets 37, and raising the pin before a Robolectric release knows the level
-  fails every test at setup — don't couple the pin to `targetSdk`.
+- Tests in `app-child` and the Android libraries that use Android APIs run on
+  **Robolectric**, pinned to API 36 in each module's
+  `src/test/resources/robolectric.properties`. The app targets 37, but the pin
+  is deliberate: Robolectric only knows the API levels its own release shipped
+  with, and coupling the pin to `targetSdk` breaks every test at setup. Keep
+  it at 36 unless you are deliberately raising the Robolectric dependency.
 - There are **no instrumentation tests**. Every `DevicePolicyManager`
   interaction goes through `FakeDevicePolicyPort`, which proves the logic but
   not the platform. Real enforcement on a handset is the largest untested area.
 - Robolectric setup failing with an `IllegalAccessException` (e.g. about
   `jdk.internal.access`) is preconfigured, not broken: the required JDK
-  `--add-opens`/`--add-exports` already live in `app-child/build.gradle.kts`.
+  `--add-opens`/`--add-exports` already live in the Android modules'
+  `build.gradle.kts` files.
 - A test is named after the *behaviour* it pins, not the method it calls.
 
 ### Environment gotchas
@@ -117,8 +151,11 @@ stale.)
   prize text fails the test.
 - **A new colour must also exist in `values-night/colors.xml`**, or the app
   crashes at inflate time in dark mode.
-- **A missing translation is a build error** (lint). To add a language: add a
-  `<locale>` to `res/xml/locales_config.xml` and a `res/values-xx/strings.xml`.
+- **A missing translation is a build error** (lint). To add a language, three
+  places must agree: `<locale>` in `res/xml/locales_config.xml`, a
+  `res/values-xx/strings.xml`, and `localeFilters` in `app-child/build.gradle.kts`
+  (currently hardcoded to `en`, `sv`). Forget the last one and the language is
+  silently stripped from the packaged app.
 - **No bare dimension, text size, tuning number or user-visible string in
   Kotlin or layout XML.** Product constants live in `core-model`'s
   `Defaults.kt`; the rest in
@@ -148,9 +185,10 @@ on must bump both**, in the same PR, not a follow-up:
 - `versionCode` — increment by 1. It gates OTA updates (`UpdateClient` only
   ever compares this number and only ever moves forward) and Play rejects a
   repeat.
-- `versionName` — bump the patch component (`1.8.2` → `1.8.3`) for an
-  ordinary change; bump minor for a new user-facing feature. If unsure,
-  match the last release: `git log -p -- app-child/build.gradle.kts`.
+- `versionName` — keep the cadence the file is already on. If it ends in
+  `-rcN`, increment N (`1.9.0-rc27` → `1.9.0-rc28`); if stable, bump the patch
+  component (`1.9.0` → `1.9.1`). Bump minor for a new user-facing feature. If
+  unsure, match the last release: `git log -p -- app-child/build.gradle.kts`.
 
 Skip the bump only for a change touching no `app-child`-reachable code at all
 (docs, CI config, tests, the store listing). When in doubt, bump it.
@@ -161,12 +199,12 @@ when a file outside `src/test/`, `docs/`, `.github/`, `.claude/`, `play/` or a
 Before tagging a release, check that `versionCode` is above the last
 release's.
 
-**The release tag must be `v` + `versionName`** — `v1.8.2`, not `1.8.2` and
-not `v1.8.2-release`. Obtainium and every other release-page updater compare
-the *tag* against the version Android reports for the installed copy, so a
-mismatched tag reads as "an update is available" forever. `release.yml`
-refuses a tag that does not match; the version-name example above has to
-change in step with `versionName`.
+**The release tag must be `v` + `versionName`** — `v1.9.0-rc27`, not
+`1.9.0-rc27` and not `v1.9.0-rc27-release`. Obtainium and every other
+release-page updater compare the *tag* against the version Android reports for
+the installed copy, so a mismatched tag reads as "an update is available"
+forever. `release.yml` refuses a tag that does not match; the version-name
+example above has to change in step with `versionName`.
 
 ## CI
 
@@ -184,12 +222,12 @@ Pushing a tag matching `v*` ships an OTA release via `release.yml`: it runs
 the full `./gradlew build` (test + lint first, same bar as a manual release),
 signs the APK, computes its SHA-256, and publishes it plus `update.json` as
 GitHub Release assets, which `UpdateClient` polls daily. The same release is
-what Obtanium and other release-page updaters install from, so the workflow
+what Obtainium and other release-page updaters install from, so the workflow
 also writes release notes (what it is, how to install it, the signing
 certificate's fingerprint) and refuses a tag that does not match
 `versionName`. A PR bumping the version publishes nothing — that needs
-`git tag vX.Y.Z && git push origin vX.Y.Z` from someone with the release
-signing secrets.
+`git tag vX.Y.Z[-rcN] && git push origin vX.Y.Z[-rcN]` from someone with the
+release signing secrets.
 
 `keystore.properties` at the repo root is parsed by hand, not by
 `java.util.Properties`: a backslash in a Windows path is swallowed and

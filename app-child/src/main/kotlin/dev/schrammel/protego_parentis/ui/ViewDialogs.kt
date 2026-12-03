@@ -91,6 +91,20 @@ internal fun Activity.confirmDialog(
  * with a different title and hint — see the places that used to build this by
  * hand for what varied and what didn't.
  */
+/**
+ * The padded column every `setView(...)` dialog body uses, so the content lines
+ * up with the dialog's own title inset.
+ *
+ * Without the bottom padding: the dialog's button row already supplies it.
+ */
+internal fun Activity.dialogColumn(build: LinearLayout.() -> Unit): LinearLayout =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val pad = dimen(R.dimen.screen_padding)
+        setPadding(pad, pad, pad, 0)
+        build()
+    }
+
 internal fun Activity.promptForText(
     @StringRes title: Int,
     @StringRes hint: Int,
@@ -104,10 +118,7 @@ internal fun Activity.promptForText(
         setText(prefill)
         setSingleLine()
     }
-    val content = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        val pad = dimen(R.dimen.screen_padding)
-        setPadding(pad, pad, pad, 0)
+    val content = dialogColumn {
         message?.let { addView(captionText(it)) }
         addView(input)
     }
@@ -131,12 +142,7 @@ internal fun Activity.promptForText(
  */
 internal fun Activity.decisionDialog(@StringRes label: Int, onConfirmed: (note: String) -> Unit) {
     val note = EditText(this).apply { hint = getString(R.string.inbox_note_hint) }
-    val content = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        val pad = dimen(R.dimen.screen_padding)
-        setPadding(pad, pad, pad, 0)
-        addView(note)
-    }
+    val content = dialogColumn { addView(note) }
     AlertDialog.Builder(this)
         .setTitle(label)
         .setView(content)
@@ -191,10 +197,7 @@ internal fun Activity.sliderDialog(
     AlertDialog.Builder(this)
         .setTitle(title)
         .setView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                val pad = dimen(R.dimen.screen_padding)
-                setPadding(pad, pad, pad, 0)
+            dialogColumn {
                 addView(value)
                 addView(bar)
             },

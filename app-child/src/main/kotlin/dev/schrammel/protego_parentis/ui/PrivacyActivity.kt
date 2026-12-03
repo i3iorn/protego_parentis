@@ -296,13 +296,13 @@ class DiagnosticsActivity : DementorActivity() {
                 setText(R.string.update_check_now)
                 setOnClickListener {
                     status.setText(R.string.update_checking)
-                    Background.load(this@DiagnosticsActivity, { UpdateChecker.checkNow(applicationContext) }) { outcome ->
+                    Background.load(this@DiagnosticsActivity, { UpdateChecker.checkNow(applicationContext) }, onResult = { outcome ->
                         if (outcome == UpdateOutcome.DOWNLOADED_PENDING_CONFIRMATION) {
                             renderUpdateCard()
                         } else {
                             status.text = describeOutcome(outcome)
                         }
-                    }
+                    })
                 }
             },
         )

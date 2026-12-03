@@ -2,6 +2,9 @@ package dev.schrammel.protego_parentis.glucose
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.enumOrNull
+import dev.schrammel.protego_parentis.instantOrNull
+import dev.schrammel.protego_parentis.putInstant
 import dev.schrammel.protego_parentis.model.GlucoseReading
 import dev.schrammel.protego_parentis.security.SecretVault
 import java.time.Instant
@@ -38,7 +41,7 @@ class NightscoutStore(context: Context) {
     fun clear() = prefs.edit { clear() }
 
     var units: GlucoseUnit?
-        get() = prefs.getString(KEY_UNITS, null)?.let { name -> GlucoseUnit.entries.firstOrNull { it.name == name } }
+        get() = enumOrNull<GlucoseUnit>(prefs.getString(KEY_UNITS, null))
         set(value) = prefs.edit { if (value == null) remove(KEY_UNITS) else putString(KEY_UNITS, value.name) }
 
     var unitsCheckedAt: Instant?
@@ -68,14 +71,13 @@ class NightscoutStore(context: Context) {
 
     /** What went wrong on the last fetch, or null if it worked. */
     var lastProblem: NightscoutProblem?
-        get() = prefs.getString(KEY_PROBLEM, null)?.let { name -> NightscoutProblem.entries.firstOrNull { it.name == name } }
+        get() = enumOrNull<NightscoutProblem>(prefs.getString(KEY_PROBLEM, null))
         set(value) = prefs.edit { if (value == null) remove(KEY_PROBLEM) else putString(KEY_PROBLEM, value.name) }
 
-    private fun instant(key: String): Instant? =
-        prefs.getLong(key, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+    private fun instant(key: String): Instant? = prefs.instantOrNull(key)
 
     private fun putInstant(key: String, value: Instant?) =
-        prefs.edit { if (value == null) remove(key) else putLong(key, value.toEpochMilli()) }
+        prefs.edit { putInstant(key, value) }
 
     private companion object {
         const val FILE_NAME = "nightscout"

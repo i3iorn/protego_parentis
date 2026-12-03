@@ -55,13 +55,17 @@ class RequestInboxActivity : ParentGatedActivity() {
             },
         )
 
-        Background.load(this, { coordinator.pending().sortedBy { it.expiresAt } }) { pending ->
-            if (pending.isEmpty()) {
-                container.addView(bodyText(getString(R.string.inbox_empty)))
-            } else {
-                addCollapsibleRows(container, pending.map(::requestCard))
-            }
-        }
+        Background.load(
+                    this,
+                    { coordinator.pending().sortedBy { it.expiresAt } },
+                    onResult = { pending ->
+                        if (pending.isEmpty()) {
+                            container.addView(bodyText(getString(R.string.inbox_empty)))
+                        } else {
+                            addCollapsibleRows(container, pending.map(::requestCard))
+                        }
+                    },
+                )
     }
 
     private fun requestCard(request: Request): LinearLayout = LinearLayout(this).apply {

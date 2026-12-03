@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.AutoApproval
 import dev.schrammel.protego_parentis.model.AutoApprovalWindow
 import org.json.JSONArray
@@ -53,7 +55,9 @@ class AutoApprovalStore(context: Context) {
         firedTotal += 1L
     }
 
-    private fun encode(rules: List<AutoApproval>): String = JSONArray(
+    companion object {
+
+    internal fun encode(rules: List<AutoApproval>): String = JSONArray(
         rules.map { rule ->
             JSONObject().apply {
                 put(KEY_ID, rule.id)
@@ -66,38 +70,30 @@ class AutoApprovalStore(context: Context) {
         },
     ).toString()
 
-    private fun decode(raw: String?): List<AutoApproval> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+    internal fun decode(raw: String?): List<AutoApproval> = decodeJsonArray(raw) { json ->
+        val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return@decodeJsonArray null
+        val name = json.optString(KEY_NAME).takeIf(String::isNotBlank)
+            ?: return@decodeJsonArray null
 
-        return (0 until array.length()).mapNotNull { index ->
-            val json = array.optJSONObject(index) ?: return@mapNotNull null
-            val id = json.optString(KEY_ID).takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val name = json.optString(KEY_NAME).takeIf(String::isNotBlank)
-                ?: return@mapNotNull null
+        // Clamped rather than trusted: the model refuses a rule that grants
+        // nothing, and a hand-edited zero would otherwise take the whole list
+        // down with it.
+        val minutes = json.optInt(KEY_MAX_MINUTES, 0).coerceIn(1, MAX_MINUTES)
+        val count = json.optInt(KEY_MAX_PER_WINDOW, 0).coerceIn(1, MAX_PER_WINDOW)
 
-            // Clamped rather than trusted: the model refuses a rule that grants
-            // nothing, and a hand-edited zero would otherwise take the whole list
-            // down with it.
-            val minutes = json.optInt(KEY_MAX_MINUTES, 0).coerceIn(1, MAX_MINUTES)
-            val count = json.optInt(KEY_MAX_PER_WINDOW, 0).coerceIn(1, MAX_PER_WINDOW)
-
-            runCatching {
-                AutoApproval(
-                    id = id,
-                    name = name,
-                    enabled = json.optBoolean(KEY_ENABLED, true),
-                    maxAmount = minutes.minutes,
-                    maxPerWindow = count,
-                    window = AutoApprovalWindow.entries
-                        .firstOrNull { it.name == json.optString(KEY_WINDOW) }
-                        ?: AutoApprovalWindow.WEEK,
-                )
-            }.getOrNull()
-        }
+        runCatching {
+            AutoApproval(
+                id = id,
+                name = name,
+                enabled = json.optBoolean(KEY_ENABLED, true),
+                maxAmount = minutes.minutes,
+                maxPerWindow = count,
+                window = enumOrNull<AutoApprovalWindow>(json.optString(KEY_WINDOW))
+                    ?: AutoApprovalWindow.WEEK,
+            )
+        }.getOrNull()
     }
 
-    private companion object {
         const val FILE_NAME = "auto_approval"
         const val KEY_RULES = "rules"
         const val KEY_FIRED = "fired_total"

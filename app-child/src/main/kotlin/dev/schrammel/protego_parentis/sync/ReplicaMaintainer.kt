@@ -17,6 +17,7 @@ import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.StateCodec
 import dev.schrammel.protego_parentis.sync.core.StateDigest
 import dev.schrammel.protego_parentis.sync.core.StateOp
+import dev.schrammel.protego_parentis.sync.core.StateShards
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 import dev.schrammel.protego_parentis.sync.core.SyncRole
 import java.time.Instant
@@ -136,7 +137,7 @@ internal class ReplicaMaintainer(
     private fun withinCapacity(ops: List<StateOp>): Pair<List<StateOp>, List<StateOp>> {
         val held = state.entries
         val counts = held.keys
-            .groupingBy { it.substringBefore(ReplicationRules.SEPARATOR) }
+            .groupingBy { StateShards.sectionOf(it) }
             .eachCount()
             .toMutableMap()
 
@@ -147,7 +148,7 @@ internal class ReplicaMaintainer(
                 allowed += op
                 return@forEach
             }
-            val section = op.path.substringBefore(ReplicationRules.SEPARATOR)
+            val section = StateShards.sectionOf(op.path)
             val count = counts[section] ?: 0
             if (count >= ReplicationRules.capacityOf(op.path)) {
                 refused += op
@@ -209,9 +210,7 @@ internal class ReplicaMaintainer(
      * re-evaluation on the managed phone.
      */
     private fun onStateChanged(applied: List<StateOp>) {
-        val sections = applied.mapTo(mutableSetOf()) {
-            it.path.substringBefore(ReplicationRules.SEPARATOR)
-        }
+        val sections = StateShards.sectionsOf(applied.map { it.path })
 
         if (ReplicationRules.POLICY in sections && roles.roleOrChild == DeviceRole.CHILD) {
             policy.pullIntoLocalPolicy()

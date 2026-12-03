@@ -3,6 +3,7 @@ package dev.schrammel.protego_parentis.sync
 import android.content.Context
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.RequestId
@@ -115,7 +116,7 @@ internal class RequestSyncHandler(
     // parents answering the same request twice.
     fun settleRequest(message: SyncMessage): Boolean {
         val id = message.field(FIELD_REQUEST_ID) ?: return false
-        val state = RequestState.entries.firstOrNull { it.name == message.field(FIELD_STATE) }
+        val state = enumOrNull<RequestState>(message.field(FIELD_STATE))
             ?: return false
         if (!state.isDecided) return false
 

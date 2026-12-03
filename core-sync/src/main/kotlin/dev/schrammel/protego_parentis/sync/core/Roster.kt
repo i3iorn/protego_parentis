@@ -129,6 +129,11 @@ object RosterRules {
         SyncMessageType.APP_INVENTORY -> SyncRole.CHILD
         SyncMessageType.DIAGNOSTICS_REPORT -> SyncRole.CHILD
 
+        // A lost-PIN request is a child's ask, the same authority as
+        // REQUEST_RAISED; only a parent may answer it, the same authority as
+        // every other family decision (docs/PIN-RECOVERY.md).
+        SyncMessageType.PIN_RECOVERY_REQUESTED -> SyncRole.CHILD
+
         SyncMessageType.REQUEST_DECIDED -> SyncRole.PARENT
         SyncMessageType.BONUS_GRANTED -> SyncRole.PARENT
         SyncMessageType.APP_DECIDED -> SyncRole.PARENT
@@ -139,6 +144,7 @@ object RosterRules {
         SyncMessageType.APP_INVENTORY_REQUESTED -> SyncRole.PARENT
         SyncMessageType.PLACE_CREATE_REQUESTED -> SyncRole.PARENT
         SyncMessageType.DIAGNOSTICS_REQUESTED -> SyncRole.PARENT
+        SyncMessageType.PIN_RECOVERY_APPROVED -> SyncRole.PARENT
 
         // Only a parent may let somebody in. A child device that obtained the
         // passphrase can sign this perfectly well and is refused, which is the

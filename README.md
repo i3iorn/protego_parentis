@@ -159,8 +159,18 @@ adb shell dpm set-device-owner dev.schrammel.protego_parentis/.dpc.DementorDevic
 
 Accounts can be added back immediately afterwards — the restriction only applies
 at the moment ownership is set. A freshly factory-reset phone that has not been
-signed into anything yet already satisfies both conditions, so this is also the
-path to use on a brand-new device — not just for development.
+signed into anything yet already satisfies both conditions, so this is also the path
+to use on a brand-new device — not just for development. You can set up device
+ownership on any phone where **no accounts exist** (Google, Samsung, everything) and
+exactly **one user profile** (`pm list users` shows only id `0`); no factory reset is
+required. After removing every non-root user with `adb shell pm remove-user <id>`, run:
+
+```bash
+adb shell dpm set-device-owner dev.schrammel.protego_parentis/.dpc.DementorDeviceAdminReceiver
+```
+
+Then add your accounts back in Settings → Passwords & accounts; the restriction only
+applies at the moment ownership is set.
 
 > **QR provisioning (factory reset, six taps, scan a code) is not built.**
 > `ProvisioningPayload` in `core-provisioning` defines the payload *format* Android

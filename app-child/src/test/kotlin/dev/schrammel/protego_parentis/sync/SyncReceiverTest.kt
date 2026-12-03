@@ -15,14 +15,17 @@ import dev.schrammel.protego_parentis.rules.LocalPolicyStore
 import dev.schrammel.protego_parentis.rules.snapshot
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.LocalDeviceId
+import dev.schrammel.protego_parentis.security.PinLock
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_APPS_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_BLOCKED
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_LATITUDE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_LONGITUDE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_MINUTES
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_NONCE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_OPS
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PACKAGE
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PLACE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RADIUS
@@ -53,6 +56,7 @@ import dev.schrammel.protego_parentis.sync.core.Vouch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -940,5 +944,140 @@ class SyncReceiverTest {
         assertFalse(applied)
         val request = InboxStore(context).all().single { it.id == id }
         assertEquals(RequestState.PENDING, request.state)
+    }
+
+    // ---------- enrolment: the announce -> pending path ----------
+
+    /**
+     * The first thing a freshly-set-up phone does is announce itself, and the
+     * only thing its future parent must be able to do is SEE it. Everything
+     * downstream of this test — the pending card, the approve button, the
+     * vouch — assumes this list is populated; a regression here stops every
+     * new enrolment cold, and reads on the phone as "the other device never
+     * shows up".
+     */
+    @Test
+    fun `an announcement from an unknown device lands in the pending list`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val stranger = keyPair()
+
+        deliver(
+            message(stranger, SyncMessageType.DEVICE_ANNOUNCE, SyncRole.CHILD),
+            stranger,
+        )
+
+        val pending = roster().pending
+        assertEquals(1, pending.size)
+        assertEquals(Fingerprints.of(stranger.public.encoded), pending.single().id)
+        assertEquals(SyncRole.CHILD, pending.single().role)
+    }
+
+    @Test
+    fun `an announcement with no signature is refused rather than queued`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val stranger = keyPair()
+
+        val body = SyncCodec.encode(
+            message(stranger, SyncMessageType.DEVICE_ANNOUNCE, SyncRole.CHILD),
+        )
+        val envelope = MessageCrypto.seal(key, body)
+
+        assertFalse(receiver().receiveEnvelope(key, envelope))
+        assertTrue(roster().pending.isEmpty())
+    }
+
+    @Test
+    fun `a second announcement from the same stranger does not duplicate the pending entry`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val stranger = keyPair()
+        val announce = message(stranger, SyncMessageType.DEVICE_ANNOUNCE, SyncRole.CHILD)
+
+        deliver(announce, stranger)
+        deliver(announce, stranger)
+
+        assertEquals(1, roster().pending.size)
+    }
+
+    // ---------- PIN recovery over sync: the router arms ----------
+
+    /**
+     * The handler logic has its own test ([PinRecoveryHandlerTest]); this pins
+     * the wiring — that the receiver actually ROUTES a parent's approval to
+     * the child's handler, and a child's request to the parent's inbox store.
+     * A mistyped route table fails silently into `unhandled`, which is
+     * indistinguishable from "the other phone never sent anything".
+     */
+    @Test
+    fun `an approval from an enrolled parent wipes the child's open request`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum")
+
+        PinLock(context).set("482913")
+        val nonce = "router-nonce"
+        PinRecoveryStore(context).saveOpenRequest(nonce, now)
+
+        deliver(
+            message(
+                parent,
+                SyncMessageType.PIN_RECOVERY_APPROVED,
+                SyncRole.PARENT,
+                fields = mapOf(
+                    FIELD_NONCE to nonce,
+                    FIELD_TARGET_DEVICE to "receiving-device",
+                ),
+            ),
+            parent,
+        )
+
+        assertFalse("the approved request must have wiped the stored PIN", PinLock(context).isSet)
+        assertNull(PinRecoveryStore(context).openRequest())
+        context.getSharedPreferences("security", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun `an approval naming a request this phone never raised changes nothing`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum")
+
+        PinLock(context).set("482913")
+
+        deliver(
+            message(
+                parent,
+                SyncMessageType.PIN_RECOVERY_APPROVED,
+                SyncRole.PARENT,
+                fields = mapOf(
+                    FIELD_NONCE to "nobody-asked-for-this",
+                    FIELD_TARGET_DEVICE to "receiving-device",
+                ),
+            ),
+            parent,
+        )
+
+        assertTrue("a nonce-bound refusal keeps the PIN", PinLock(context).isSet)
+        context.getSharedPreferences("security", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun `a lost-pin request from an enrolled child reaches the parent's recovery store`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val child = keyPair()
+        enroll(child, SyncRole.CHILD, "Kid's phone")
+
+        deliver(
+            message(
+                child,
+                SyncMessageType.PIN_RECOVERY_REQUESTED,
+                SyncRole.CHILD,
+                fields = mapOf(FIELD_NONCE to "n-77"),
+            ),
+            child,
+        )
+
+        val stored = PinRecoveryStore(context).incomingRequest()
+        assertEquals("n-77", stored?.nonce)
+        assertEquals("A phone", stored?.childName)
     }
 }

@@ -75,8 +75,20 @@ class PinActivityTest {
         findEditText(activity.window.decorView)?.setText("123456")
         clickButton(activity, "Continue")
 
+        // Storing the first PIN also creates the break-glass recovery code,
+        // which is shown exactly once in a dialog. Dismissing it is what
+        // finishes the screen; skipping the dialog would skip the code.
+        // appcompat AlertDialogs aren't tracked by ShadowAlertDialog; ShadowDialog sees every Dialog.
         assertTrue(
-            "the activity should finish once the PIN is stored",
+            "the recovery code dialog should appear after the first PIN is set",
+            awaitTrue { org.robolectric.shadows.ShadowDialog.getLatestDialog() != null },
+        )
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            as? androidx.appcompat.app.AlertDialog
+        dialog?.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.performClick()
+
+        assertTrue(
+            "the activity should finish once the PIN is stored and the code shown",
             awaitTrue { activity.isFinishing },
         )
         assertEquals(Activity.RESULT_OK, shadowOf(activity).resultCode)

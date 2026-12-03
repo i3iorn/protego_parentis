@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
+import dev.schrammel.protego_parentis.instantOrNull
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.usage.InstalledApps
 import org.json.JSONArray
@@ -26,14 +28,10 @@ object AppInventoryCodec {
             },
         ).toString()
 
-    fun decode(raw: String?): List<AppInventoryEntry> {
-        if (raw.isNullOrBlank()) return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val obj = array.optJSONObject(index) ?: return@mapNotNull null
-            val pkg = obj.optString(KEY_PACKAGE).takeIf(String::isNotBlank) ?: return@mapNotNull null
-            AppInventoryEntry(pkg, obj.optString(KEY_LABEL).ifBlank { pkg })
-        }
+    fun decode(raw: String?): List<AppInventoryEntry> = decodeJsonArray(raw) { obj ->
+        val pkg = obj.optString(KEY_PACKAGE).takeIf(String::isNotBlank)
+            ?: return@decodeJsonArray null
+        AppInventoryEntry(pkg, obj.optString(KEY_LABEL).ifBlank { pkg })
     }
 }
 
@@ -80,7 +78,7 @@ class AppInventoryStore(context: Context) {
 
     /** Null until this phone has ever heard back from [childId]. */
     fun receivedAt(childId: DeviceId): Instant? =
-        prefs.getLong(KEY_RECEIVED_AT_PREFIX + childId.value, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        prefs.instantOrNull(KEY_RECEIVED_AT_PREFIX + childId.value)
 
     private companion object {
         const val FILE_NAME = "app_inventory"

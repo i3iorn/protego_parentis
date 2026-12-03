@@ -30,3 +30,19 @@ sealed class NtfyCredentials {
         }
     }
 }
+
+/**
+ * The `Authorization` header for these credentials, or null to send none.
+ *
+ * The one place a credential mode becomes a wire value. It used to live in
+ * three files — the transport, the realtime service and the crash publisher —
+ * and they had already drifted apart on which Base64 implementation they used.
+ */
+internal fun NtfyCredentials.authorizationHeader(): String? = when (this) {
+    is NtfyCredentials.Token -> "Bearer $token"
+    is NtfyCredentials.Basic ->
+        "Basic " + java.util.Base64.getEncoder().encodeToString(
+            "$username:$password".toByteArray(Charsets.UTF_8),
+        )
+    NtfyCredentials.None -> null
+}

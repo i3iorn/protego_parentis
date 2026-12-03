@@ -51,6 +51,7 @@ class NtfyTransport(
         connection.outputStream.use { it.write(envelope.toByteArray(Charsets.UTF_8)) }
 
         val code = connection.responseCode
+        record(connection, code, phase = "publish")
         connection.disconnect()
 
         if (code in 200..299) {
@@ -61,6 +62,7 @@ class NtfyTransport(
     } catch (e: Exception) {
         // Offline is the normal case, not an error worth shouting about.
         Log.d(TAG, "Publish failed", e)
+        recordException(e, "publish")
         TransportResult.Failed(e.message ?: "could not reach the server", classify(e))
     }
 
@@ -77,15 +79,18 @@ class NtfyTransport(
 
         val code = connection.responseCode
         if (code !in 200..299) {
+            record(connection, code, phase = "poll")
             connection.disconnect()
             TransportResult.Failed("server returned $code", TransportFailureKind.HTTP_ERROR, code)
         } else {
             val envelopes = connection.inputStream.bufferedReader().use(::readEnvelopes)
+            record(connection, code, phase = "poll", body = "")
             connection.disconnect()
             TransportResult.Ok(envelopes)
         }
     } catch (e: Exception) {
         Log.d(TAG, "Poll failed", e)
+        recordException(e, "poll")
         TransportResult.Failed(e.message ?: "could not reach the server", classify(e))
     }
 
@@ -94,6 +99,60 @@ class NtfyTransport(
         is SocketTimeoutException -> TransportFailureKind.TIMEOUT
         is UnknownHostException -> TransportFailureKind.UNREACHABLE
         else -> TransportFailureKind.OTHER
+    }
+
+    /**
+     * Keeps the last response for the backend screen's "last server response"
+     * view — see [LastServerResponse] for why. Never reads a 2xx body (a poll's
+     * body can be enormous and its status says enough) and never stores an
+     * Authorization header.
+     */
+    private fun record(
+        connection: HttpURLConnection,
+        code: Int,
+        phase: String,
+        body: String? = null,
+    ) {
+        val resolved = body ?: readBody(connection, code)
+        LastServerResponse.record(
+            LastServerResponse.Snapshot(
+                at = Instant.now(),
+                request = "${connection.requestMethod} ${connection.url}",
+                status = code,
+                headers = LastServerResponse.formatHeaders(connection.headerFields.orEmpty()),
+                body = resolved,
+                phase = phase,
+            ),
+        )
+    }
+
+    private fun recordException(e: Exception, phase: String) {
+        LastServerResponse.record(
+            LastServerResponse.Snapshot(
+                at = Instant.now(),
+                request = "$phase $serverUrl/$topic (no response arrived)",
+                status = -1,
+                headers = "",
+                body = "${e.javaClass.simpleName}: ${e.message ?: "no message"}",
+                phase = phase,
+            ),
+        )
+    }
+
+    /** Reads at most [LastServerResponse.MAX_BODY_CHARS] of an error body. */
+    private fun readBody(connection: HttpURLConnection, code: Int): String = try {
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        stream?.bufferedReader()?.use { reader ->
+            val buffer = StringBuilder()
+            while (buffer.length < LastServerResponse.MAX_BODY_CHARS) {
+                val next = reader.read()
+                if (next < 0) break
+                buffer.append(next.toChar())
+            }
+            LastServerResponse.body(buffer.toString())
+        } ?: ""
+    } catch (_: Exception) {
+        ""
     }
 
     /**
@@ -185,20 +244,26 @@ class NtfyTransport(
             // No redirects: a redirect off our configured host would send traffic
             // somewhere we did not choose.
             instanceFollowRedirects = false
-            when (credentials) {
-                is NtfyCredentials.Token -> setRequestProperty("Authorization", "Bearer ${credentials.token}")
-                is NtfyCredentials.Basic -> {
-                    val value = Base64.encodeToString("${credentials.username}:${credentials.password}".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                    setRequestProperty("Authorization", "Basic $value")
-                }
-                is NtfyCredentials.None -> Unit
-            }
+            authorizationHeader(credentials)?.let { setRequestProperty("Authorization", it) }
         }
 
     // Internal rather than private so a test can reference MAX_LINE_CHARS
     // directly instead of duplicating the number.
     internal companion object {
         const val TAG = "DementorSync"
+
+        /**
+         * The Authorization header for [credentials], or null to send none.
+         *
+         * The one place the credential mode becomes a wire header — which is
+         * also the only place a mode mix-up (a saved token while the screen
+         * says basic, say) turns into publishes a deny-all relay silently
+         * drops. Pulled out of [open] so a test can pin the mapping without
+         * opening a socket.
+         */
+        internal fun authorizationHeader(credentials: NtfyCredentials): String? =
+            credentials.authorizationHeader()
+
         val TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(15).toInt()
 
         /** A bound, so a flooded topic cannot exhaust memory on the child's phone. */

@@ -292,5 +292,4 @@ class PolicyReplicationScheduleTest {
         assertEquals(listOf(schedule), ScheduleStore(context).schedules)
     }
 
-    private fun seededRandom() = kotlin.random.Random(42)
 }

@@ -2,7 +2,6 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -27,7 +26,6 @@ import dev.schrammel.protego_parentis.rules.AppReviewStore
 import dev.schrammel.protego_parentis.rules.PolicySnapshot
 import dev.schrammel.protego_parentis.sync.SyncGraph
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.appCatalog
 import dev.schrammel.protego_parentis.ui.rules.blockRuleIdFor
@@ -62,10 +60,13 @@ import dev.schrammel.protego_parentis.usage.AppInfo
  * well-known per-app id rather than a field of its own) — it just never has a
  * "new" section to show.
  */
-class AppControlActivity : ParentGatedActivity() {
+class AppControlActivity : RuleScopedActivity() {
+    /**
+     * Rule editing is a run of small changes: one PIN, then the whole visit.
+     */
+    override val keepsSessionPinned: Boolean = true
 
-    private lateinit var target: RuleScope
-    private lateinit var column: LinearLayout
+
     private lateinit var rows: LinearLayout
     private var fresh: List<AppInfo> = emptyList()
     private var known: List<AppInfo> = emptyList()
@@ -74,20 +75,7 @@ class AppControlActivity : ParentGatedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        column = contentColumn()
-        showColumn(column)
-    }
-
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(
             screenTitle(
@@ -141,13 +129,13 @@ class AppControlActivity : ParentGatedActivity() {
             } else {
                 (emptyList<AppInfo>() to apps) to RowState(snapshot, rules)
             }
-        }) { (pair, state) ->
+        }, onResult = { (pair, state) ->
             val (pending, rest) = pair
             fresh = pending
             known = rest
             rowState = state
             renderRows()
-        }
+        })
     }
 
     /**

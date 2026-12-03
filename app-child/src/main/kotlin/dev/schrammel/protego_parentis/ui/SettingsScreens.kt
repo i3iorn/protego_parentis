@@ -18,8 +18,6 @@ import dev.schrammel.protego_parentis.model.Defaults
 import dev.schrammel.protego_parentis.model.InstallPolicy
 import dev.schrammel.protego_parentis.rules.GoalCoordinator
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
-import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.categoryBudgetMinutes
 import dev.schrammel.protego_parentis.ui.rules.categories
 import dev.schrammel.protego_parentis.ui.rules.contextRuleRuleStore
@@ -32,27 +30,11 @@ import java.time.ZoneId
 private const val SECONDS_PER_MINUTE = 60L
 
 /** The list of categories, with their limits and how many apps each holds. */
-class CategoriesActivity : ParentGatedActivity() {
-
-    private lateinit var target: RuleScope
-    private lateinit var column: LinearLayout
+class CategoriesActivity : RuleScopedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        column = contentColumn()
-        showColumn(column)
-    }
-
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-        render()
-    }
-
-    private fun render() {
+    override fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.rules_categories_header)))
         column.addView(captionText(getString(R.string.rules_categories_hint)))
@@ -389,26 +371,34 @@ class DeviceControlActivity : ParentGatedActivity() {
         }
 
     private fun confirmRelease(coordinator: EnforcementCoordinator) {
-        Background.load(this, { coordinator.isDeviceOwner() }) { owner ->
-            if (!owner) {
-                toast(R.string.rules_release_not_owner, Toast.LENGTH_LONG)
-                return@load
-            }
-            confirmDialog(
-                R.string.rules_release_confirm_title,
-                R.string.rules_release_confirm_body,
-                R.string.rules_release,
-            ) {
-                Audit.record(
-                    context = this,
-                    actor = AuditActor.PARENT,
-                    action = AuditAction.DEVICE_RELEASED,
-                )
-                Background.load(this, { coordinator.releaseDevice() }) {
-                    toast(R.string.rules_release_done, Toast.LENGTH_LONG)
-                    finish()
+        Background.load(
+            this,
+            { coordinator.isDeviceOwner() },
+            onResult = { owner ->
+                if (!owner) {
+                    toast(R.string.rules_release_not_owner, Toast.LENGTH_LONG)
+                    return@load
                 }
-            }
-        }
+                confirmDialog(
+                    R.string.rules_release_confirm_title,
+                    R.string.rules_release_confirm_body,
+                    R.string.rules_release,
+                ) {
+                    Audit.record(
+                        context = this,
+                        actor = AuditActor.PARENT,
+                        action = AuditAction.DEVICE_RELEASED,
+                    )
+                    Background.load(
+                        this,
+                        { coordinator.releaseDevice() },
+                        onResult = {
+                            toast(R.string.rules_release_done, Toast.LENGTH_LONG)
+                            finish()
+                        },
+                    )
+                }
+            },
+        )
     }
 }

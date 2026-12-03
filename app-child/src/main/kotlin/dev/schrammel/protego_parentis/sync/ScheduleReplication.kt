@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.model.ScheduleBlock
 import dev.schrammel.protego_parentis.rules.ScheduleStore
 import dev.schrammel.protego_parentis.rules.StoredSchedule
@@ -62,10 +63,10 @@ internal class ScheduleReplication(context: Context) {
                 startMinuteOfDay = fields[FIELD_SCHEDULE_START]?.toIntOrNull() ?: return@mapNotNull null,
                 endMinuteOfDay = fields[FIELD_SCHEDULE_END]?.toIntOrNull() ?: return@mapNotNull null,
                 packages = records.members("$scheduleRoot/$FIELD_SCHEDULE_PACKAGES"),
-                mode = ScheduleBlock.Mode.entries.firstOrNull { it.name == fields[FIELD_SCHEDULE_MODE] }
+                mode = enumOrNull<ScheduleBlock.Mode>(fields[FIELD_SCHEDULE_MODE])
                     ?: ScheduleBlock.Mode.EXCLUSIVE,
                 enabled = fields[FIELD_SCHEDULE_ENABLED]?.toBooleanStrictOrNull() ?: true,
-                kind = ScheduleBlock.Kind.entries.firstOrNull { it.name == fields[FIELD_SCHEDULE_KIND] }
+                kind = enumOrNull<ScheduleBlock.Kind>(fields[FIELD_SCHEDULE_KIND])
                     ?: ScheduleBlock.Kind.CUSTOM,
                 parityAnchorEpochDay = fields[FIELD_SCHEDULE_PARITY_ANCHOR]?.toLongOrNull(),
             ).takeIf { it.isComplete }

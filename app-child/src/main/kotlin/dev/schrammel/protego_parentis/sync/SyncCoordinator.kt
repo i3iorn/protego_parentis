@@ -136,6 +136,12 @@ class SyncCoordinator(context: Context, signer: Signer = KeystoreSigner()) {
 
     fun publishSosRaised() = publisher.publishSosRaised()
 
+    /** Lost-PIN recovery over sync — see docs/PIN-RECOVERY.md. */
+    fun publishPinRecoveryRequest(nonce: String) = publisher.publishPinRecoveryRequest(nonce)
+
+    fun publishPinRecoveryApproval(nonce: String, targetDevice: String) =
+        publisher.publishPinRecoveryApproval(nonce, targetDevice)
+
     fun publishSosCleared() = publisher.publishSosCleared()
 
     /** A standing rule answered a request, so the parents' inboxes can settle it. */

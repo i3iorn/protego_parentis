@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonStrings
 import dev.schrammel.protego_parentis.model.RequestId
 import org.json.JSONArray
 
@@ -48,8 +49,7 @@ class ExpiredRequestLog(context: Context) {
 
     private fun announced(): List<String> {
         val raw = prefs.getString(KEY_ANNOUNCED, null) ?: return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length()).map(array::optString)
+        return decodeJsonStrings(raw)
     }
 
     private companion object {

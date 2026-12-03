@@ -21,21 +21,25 @@ internal fun Activity.deviceStatusCard(): View {
         styleAs(R.style.TextAppearance_Dementor_Body)
     }
 
-    Background.load(this, {
-        val coordinator = EnforcementCoordinator(this)
-        // Read, not recomputed. Asking for a fresh evaluation here would mean
-        // opening a screen drove DevicePolicyManager, which is a side effect no
-        // one asked a status line to have.
-        coordinator.isDeviceOwner() to coordinator.dnsFailedLastPass()
-    }) { (owner, dnsFailed) ->
-        status.setText(
-            when {
-                dnsFailed -> R.string.rules_dns_failed
-                owner -> R.string.rules_device_status_owner
-                else -> R.string.rules_device_status_monitor
-            },
-        )
-    }
+    Background.load(
+        this,
+        {
+            val coordinator = EnforcementCoordinator(this)
+            // Read, not recomputed. Asking for a fresh evaluation here would mean
+            // opening a screen drove DevicePolicyManager, which is a side effect no
+            // one asked a status line to have.
+            coordinator.isDeviceOwner() to coordinator.dnsFailedLastPass()
+        },
+        onResult = { (owner, dnsFailed) ->
+            status.setText(
+                when {
+                    dnsFailed -> R.string.rules_dns_failed
+                    owner -> R.string.rules_device_status_owner
+                    else -> R.string.rules_device_status_monitor
+                },
+            )
+        },
+    )
 
     return card { addView(status) }
 }

@@ -114,20 +114,24 @@ class FamilyDevicesActivity : ParentGatedActivity() {
 
         val mayApprove = Enrolment.mayApprove(role(), roster.parents().size)
 
-        if (!mayApprove || !canEdit) {
-            // Said plainly rather than by an absent button: a screen that lists
-            // phones waiting and offers nothing looks broken. In read-only the
-            // pending cards are left off entirely — deciding is the PIN-gated
-            // act — and the standing text says whose decision it is.
-            column.addView(sectionHeader(getString(R.string.devices_waiting)))
-            column.addView(bodyText(getString(R.string.devices_parents_decide)))
-        }
-
-        val pending = if (mayApprove && canEdit) roster.pending else emptyList()
+        val pending = if (mayApprove) roster.pending else emptyList()
         if (pending.isNotEmpty()) {
+            // Waiting phones are shown in read-only too — the family member
+            // looking at this screen must be able to see that a phone is
+            // standing at the door, or a parent who has not unlocked this
+            // visit reads "not pending, not known" and nothing ever gets
+            // approved. Only the deciding is PIN-gated: each card's approve
+            // affordance routes through [requestUnlock] the same way every
+            // other write on a read-only visit does.
             column.addView(sectionHeader(getString(R.string.devices_waiting)))
             column.addView(captionText(getString(R.string.devices_waiting_hint)))
             addCollapsibleRows(column, pending.map(::pendingCard))
+        } else if (!mayApprove || !canEdit) {
+            // Said plainly rather than by an absent button: a screen that
+            // lists nothing waiting and offers nothing looks broken. In
+            // read-only the standing text says whose decision it is.
+            column.addView(sectionHeader(getString(R.string.devices_waiting)))
+            column.addView(bodyText(getString(R.string.devices_parents_decide)))
         }
 
         val refused = roster.refused
@@ -186,6 +190,12 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                 settings.deviceId.ifBlank { getString(R.string.devices_no_identity) },
             ),
         )
+        addView(
+            statRow(
+                getString(R.string.devices_version),
+                myVersion,
+            ),
+        )
         addView(captionText(getString(R.string.devices_fingerprint_hint)))
         addView(
             Button(this@FamilyDevicesActivity).apply {
@@ -224,7 +234,13 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                         layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply {
                             marginEnd = dimen(R.dimen.space_xs)
                         }
-                        setOnClickListener { confirmApprove(device) }
+                        setOnClickListener {
+                            // Seeing who is waiting is read-only; deciding is
+                            // not. On a read-only visit the tap asks for the
+                            // PIN first, and the same decision follows it.
+                            if (canEdit) confirmApprove(device)
+                            else requestUnlock { confirmApprove(device) }
+                        }
                     },
                 )
                 addView(
@@ -232,8 +248,11 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                         setText(R.string.devices_reject)
                         layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
                         setOnClickListener {
-                            roster.reject(device.id)
-                            render()
+                            val reject = {
+                                roster.reject(device.id)
+                                render()
+                            }
+                            if (canEdit) reject() else requestUnlock { reject() }
                         }
                     },
                 )
@@ -295,14 +314,17 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                 styleAs(R.style.TextAppearance_Dementor_Caption)
             },
         )
-        // Only when it differs. A version that matches is not news, and one we
-        // have never been told is not a mismatch.
-        if (versionsDiffer(myVersion, device.appVersion)) {
+        // The version is shown for every known device so the family can see
+        // each phone's version; it is flagged only when it differs from this one.
+        // A version we have never been told is not a mismatch, so nothing shows.
+        if (device.appVersion != null) {
             addView(
                 TextView(context).apply {
                     text = getString(R.string.devices_version_other, device.appVersion)
                     styleAs(R.style.TextAppearance_Dementor_Caption)
-                    setTextColor(ContextCompat.getColor(context, R.color.state_warning))
+                    if (versionsDiffer(myVersion, device.appVersion)) {
+                        setTextColor(ContextCompat.getColor(context, R.color.state_warning))
+                    }
                 },
             )
         }
@@ -344,10 +366,7 @@ class FamilyDevicesActivity : ParentGatedActivity() {
             hint = getString(R.string.devices_name_hint)
             setText(device.name)
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        val content = dialogColumn {
             addView(
                 captionText(
                     getString(
@@ -395,10 +414,7 @@ class FamilyDevicesActivity : ParentGatedActivity() {
      * here would only ever apply to this phone's roster.
      */
     private fun confirmEnrolChild(device: PendingDevice) {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dimen(R.dimen.screen_padding)
-            setPadding(pad, pad, pad, 0)
+        val content = dialogColumn {
             addView(captionText(getString(R.string.devices_enrol_child_body, device.id.value)))
         }
 

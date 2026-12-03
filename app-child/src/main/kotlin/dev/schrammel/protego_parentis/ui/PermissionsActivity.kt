@@ -140,9 +140,13 @@ class PermissionsActivity : DementorActivity() {
             // Off the main thread, like every other ownership check in this app.
             // Filled in when the answer arrives; until then the card is an empty
             // surface rather than a wrong answer that corrects itself.
-            Background.load(this, { EnforcementCoordinator(this).isDeviceOwner() }) { owner ->
-                describeOwnership(card, owner == true)
-            }
+            Background.load(
+                this,
+                { EnforcementCoordinator(this).isDeviceOwner() },
+                onResult = { owner ->
+                    describeOwnership(card, owner == true)
+                },
+            )
         }
 
         column.addView(captionText(getString(R.string.perms_oem_note)))

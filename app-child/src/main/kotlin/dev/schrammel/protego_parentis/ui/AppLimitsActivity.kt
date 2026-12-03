@@ -2,7 +2,6 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -20,7 +19,6 @@ import dev.schrammel.protego_parentis.model.RuleTarget
 import dev.schrammel.protego_parentis.model.WeeklyBudget
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
-import dev.schrammel.protego_parentis.ui.rules.RuleScope
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.appBudgetLimits
 import dev.schrammel.protego_parentis.ui.rules.appBudgetRuleIdFor
@@ -50,10 +48,13 @@ import kotlin.time.Duration.Companion.minutes
  * exists alongside that one rather than instead of it: a one-tap slider for
  * the common case, the full editor for everything else.
  */
-class AppLimitsActivity : ParentGatedActivity() {
+class AppLimitsActivity : RuleScopedActivity() {
+    /**
+     * Rule editing is a run of small changes: one PIN, then the whole visit.
+     */
+    override val keepsSessionPinned: Boolean = true
 
-    private lateinit var target: RuleScope
-    private lateinit var container: LinearLayout
+
     private lateinit var rows: LinearLayout
     private var apps: List<AppInfo> = emptyList()
     private var limits: Map<String, Int> = emptyMap()
@@ -61,17 +62,15 @@ class AppLimitsActivity : ParentGatedActivity() {
 
     override fun supportsReadOnly() = true
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        container = contentColumn()
-        container.addView(
+    override fun prepare() {
+        column.addView(
             screenTitle(
                 getString(R.string.app_limits_title),
                 R.string.app_limits_info_title,
                 R.string.app_limits_info_body,
             ),
         )
-        container.addView(
+        column.addView(
             TextView(this).apply {
                 setText(R.string.app_limits_hint)
                 styleAs(R.style.TextAppearance_Dementor_Caption)
@@ -85,27 +84,26 @@ class AppLimitsActivity : ParentGatedActivity() {
         // (rules-UX phase F).
         // Built once and never rebuilt. Recreating the field on each keystroke
         // would take the cursor and the typed text with it.
-        container.addView(searchField(hint = getString(R.string.app_search_hint)) { query = it; renderRows() })
+        column.addView(searchField(hint = getString(R.string.app_search_hint)) { query = it; renderRows() })
         rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        container.addView(rows)
-        showColumn(container)
+        column.addView(rows)
     }
 
-    override fun onGatedContentVisible() {
-        val resolved = RuleTargets.resolve(this) ?: return finish()
-        target = resolved
-        if (!requireStillInFamily(target)) return
-
-        Background.load(this, {
-            // Both the app list and the stored limits come off disk (or, for a
-            // parent editing another device's rules, off the replica).
-            appCatalog(this, target).launchable() to
-                limitsFrom(contextRuleRuleStore(this, target).read())
-        }) { (loadedApps, loadedLimits) ->
-            apps = loadedApps
-            limits = loadedLimits
-            renderRows()
-        }
+    override fun render() {
+        Background.load(
+            this,
+            {
+                // Both the app list and the stored limits come off disk (or, for a
+                // parent editing another device's rules, off the replica).
+                appCatalog(this, target).launchable() to
+                    limitsFrom(contextRuleRuleStore(this, target).read())
+            },
+            onResult = { (loadedApps, loadedLimits) ->
+                apps = loadedApps
+                limits = loadedLimits
+                renderRows()
+            },
+        )
     }
 
     /**

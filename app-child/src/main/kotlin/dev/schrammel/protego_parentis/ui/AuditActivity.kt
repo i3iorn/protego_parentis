@@ -45,20 +45,24 @@ class AuditActivity : DementorActivity() {
         // to verify every hash, and reading+grouping the entries is real disk and
         // CPU work — both belong off the main thread, the same as every other
         // screen that loads a store.
-        Background.load(this, {
-            val entries = Audit.entries(this)
-            // This phone's own chain first: if that is already broken, saying
-            // so is more useful than a family-wide check that would fail for
-            // the same underlying reason.
-            val check = Audit.check(this).takeIf { !it.isIntact } ?: Audit.checkFamily(this)
-            entries to check
-        }) { (entries, check) ->
-            renderEntries(column, entries, check)
-            // Opening this screen is what "seen" means — a badge cleared by
-            // merely fetching the count in the background, before anyone had
-            // actually looked, would defeat the point of having one.
-            ActivitySeenTracker(this).markSeen(entries)
-        }
+        Background.load(
+                    this,
+                    {
+                        val entries = Audit.entries(this)
+                        // This phone's own chain first: if that is already broken, saying
+                        // so is more useful than a family-wide check that would fail for
+                        // the same underlying reason.
+                        val check = Audit.check(this).takeIf { !it.isIntact } ?: Audit.checkFamily(this)
+                        entries to check
+                    },
+                    onResult = { (entries, check) ->
+                        renderEntries(column, entries, check)
+                        // Opening this screen is what "seen" means — a badge cleared by
+                        // merely fetching the count in the background, before anyone had
+                        // actually looked, would defeat the point of having one.
+                        ActivitySeenTracker(this).markSeen(entries)
+                    },
+                )
     }
 
     private fun renderEntries(column: LinearLayout, entries: List<AuditEntry>, check: ChainCheck) {

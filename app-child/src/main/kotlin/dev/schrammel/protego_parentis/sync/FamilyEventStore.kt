@@ -2,6 +2,9 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.schrammel.protego_parentis.decodeJsonArray
+import dev.schrammel.protego_parentis.instantOrNull
+import dev.schrammel.protego_parentis.putInstant
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -72,19 +75,15 @@ class FamilyEventStore(context: Context) {
      */
     fun transitions(): List<PlaceEvent> {
         val raw = prefs.getString(KEY_TRANSITIONS, null) ?: return emptyList()
-        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until array.length())
-            .mapNotNull { array.optJSONObject(it) }
-            .mapNotNull { json ->
-                val place = json.optString(KEY_PLACE).takeIf(String::isNotBlank)
-                    ?: return@mapNotNull null
-                PlaceEvent(
-                    place = place,
-                    arrived = json.optBoolean(KEY_ARRIVED),
-                    at = Instant.ofEpochMilli(json.optLong(KEY_AT, 0L)),
-                )
-            }
-            .sortedByDescending { it.at }
+        return decodeJsonArray(raw) { json ->
+            val place = json.optString(KEY_PLACE).takeIf(String::isNotBlank)
+                ?: return@decodeJsonArray null
+            PlaceEvent(
+                place = place,
+                arrived = json.optBoolean(KEY_ARRIVED),
+                at = Instant.ofEpochMilli(json.optLong(KEY_AT, 0L)),
+            )
+        }.sortedByDescending { it.at }
     }
 
     fun recordTransition(place: String, arrived: Boolean, at: Instant) = synchronized(LOCK) {
@@ -111,11 +110,11 @@ class FamilyEventStore(context: Context) {
     // ---------- emergencies ----------
 
     val sosRaisedAt: Instant?
-        get() = prefs.getLong(KEY_SOS_AT, 0L).takeIf { it > 0L }?.let(Instant::ofEpochMilli)
+        get() = prefs.instantOrNull(KEY_SOS_AT)
 
     fun recordSos(raised: Boolean, at: Instant) {
         prefs.edit {
-            if (raised) putLong(KEY_SOS_AT, at.toEpochMilli()) else remove(KEY_SOS_AT)
+            if (raised) putInstant(KEY_SOS_AT, at) else remove(KEY_SOS_AT)
         }
     }
 

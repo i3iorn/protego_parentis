@@ -156,6 +156,17 @@ enum class NotificationKind(
      * parent's phone has no such privilege and needs a tap to finish.
      */
     UPDATE_AVAILABLE(optional = true),
+
+    /**
+     * A managed phone has lost its PIN and asks a parent to approve a reset
+     * (docs/PIN-RECOVERY.md, mechanism A).
+     *
+     * Never silenced. Recovery must never be silent — that is one of the
+     * design's invariants — and this is the moment it is loudest: a parent
+     * who misses it simply leaves a phone locked, which is the failure the
+     * whole mechanism exists to undo.
+     */
+    PIN_RECOVERY_REQUESTED(optional = false),
 }
 
 /**

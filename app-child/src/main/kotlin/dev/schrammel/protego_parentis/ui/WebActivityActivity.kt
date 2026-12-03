@@ -131,9 +131,13 @@ class WebActivityActivity : DementorActivity() {
         // an afternoon and is nothing of the kind.
         column.addView(captionText(getString(R.string.web_activity_limits)))
 
-        Background.load(this, { EnforcementCoordinator(this).isDeviceOwner() }) { owner ->
-            if (!owner) column.addView(captionText(getString(R.string.rules_device_status_monitor)))
-        }
+        Background.load(
+            this,
+            { EnforcementCoordinator(this).isDeviceOwner() },
+            onResult = { owner ->
+                if (!owner) column.addView(captionText(getString(R.string.rules_device_status_monitor)))
+            },
+        )
     }
 
     private fun recordLoggingChange(enabled: Boolean) {

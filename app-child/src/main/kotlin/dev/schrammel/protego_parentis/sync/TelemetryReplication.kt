@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.StateOp
@@ -133,7 +134,7 @@ class TelemetryReplication(context: Context) {
     /** How the last request for a position turned out, and when. */
     fun lastLocate(): Pair<LocateOutcome, Instant>? {
         val outcome = state.value(path(LOCATE_RESULT))
-            ?.let { name -> LocateOutcome.entries.firstOrNull { it.name == name } }
+            ?.let { name -> enumOrNull<LocateOutcome>(name) }
             ?: return null
         val at = state.value(path(LOCATE_AT))?.toLongOrNull() ?: return null
         return outcome to Instant.ofEpochSecond(at)

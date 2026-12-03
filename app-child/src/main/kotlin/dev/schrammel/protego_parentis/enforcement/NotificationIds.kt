@@ -56,4 +56,6 @@ object NotificationIds {
 
     /** A restriction just began — budget exhausted, a rule applying, bedtime. */
     const val BLOCK_STARTED = 25
+
+    const val PIN_RECOVERY = 26
 }
