@@ -408,7 +408,7 @@ class LocalPolicyStore(context: Context) {
     var installPolicy: InstallPolicy
         get() = runCatching {
             InstallPolicy.valueOf(prefs.getString(KEY_INSTALL_POLICY, null) ?: "")
-        }.getOrDefault(InstallPolicy.NOTIFY)
+        }.getOrDefault(InstallPolicy.GATED)
         set(value) = write { putString(KEY_INSTALL_POLICY, value.name) }
 
     /**

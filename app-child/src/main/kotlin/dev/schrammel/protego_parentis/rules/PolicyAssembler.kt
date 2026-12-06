@@ -56,7 +56,7 @@ internal object PolicyAssembler {
             dnsFilter = subStores.webFilterStore?.filter(),
             browserPolicy = subStores.webFilterStore?.browserPolicy ?: BrowserPolicy.OFF,
             networkBlockedPackages = networkBlocked.map(::PackageName).toSet(),
-            installPolicy = subStores.policyStore?.installPolicy ?: InstallPolicy.NOTIFY,
+            installPolicy = subStores.policyStore?.installPolicy ?: InstallPolicy.GATED,
             installWindowUntil = subStores.policyStore?.installWindowUntil,
             tamperProtection = subStores.policyStore?.tamperProtection ?: true,
             dayBoundaryHour = dayBoundaryHour,
