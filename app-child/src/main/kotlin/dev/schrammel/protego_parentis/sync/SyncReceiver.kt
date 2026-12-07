@@ -81,6 +81,7 @@ class SyncReceiver(
     private val requestSync by lazy { RequestSyncHandler(appContext, requests, inbox, notifier) }
     private val telemetry by lazy { TelemetryInboundHandler(appContext, heartbeats, newApps, summaries, family, notifier) }
     private val chat by lazy { ChatInboundHandler(appContext, roster, notifier, signer) }
+    private val health = SyncHealthCheck(appContext)
 
     // The receiver delegates dispatch and replicated-state maintenance to these
     // two — see [MessageRouter] and [ReplicaMaintainer]. Lazy so a phone that
@@ -262,13 +263,16 @@ class SyncReceiver(
 
     /** Decrypts a reassembled envelope and decodes the message inside it. */
     private fun decrypt(key: SyncKey, whole: String): OpenedMessage? {
-        val plaintext = when (val opened = MessageCrypto.open(key, whole)) {
-            is DecryptResult.Opened -> opened.plaintext
-            is DecryptResult.Failed -> return null
+        val payload = when (val opened = MessageCrypto.open(key, whole)) {
+            is DecryptResult.Opened -> MessageSignatures.split(opened.plaintext)
+            is DecryptResult.Failed -> null
         }
-
-        val payload = MessageSignatures.split(plaintext) ?: return null
-        val message = SyncCodec.decode(payload.body) ?: return null
+        val message = payload?.let { SyncCodec.decode(it.body) }
+        if (payload == null || message == null) {
+            health.recordDecrypt(false)
+            return null
+        }
+        health.recordDecrypt(true)
         return OpenedMessage(message, payload)
     }
 

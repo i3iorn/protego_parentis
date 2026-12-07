@@ -125,8 +125,7 @@ internal fun post(
         connection.doOutput = true
         connection.setFixedLengthStreamingMode(body.toByteArray(Charsets.UTF_8).size)
         connection.setRequestProperty("Content-Type", "text/plain")
-        val authorization = credentials.authorizationHeader() ?: return
-        connection.setRequestProperty("Authorization", authorization)
+        credentials.authorizationHeader()?.let { connection.setRequestProperty("Authorization", it) }
         connection.outputStream.use { output ->
             output.write(body.toByteArray(Charsets.UTF_8))
         }
