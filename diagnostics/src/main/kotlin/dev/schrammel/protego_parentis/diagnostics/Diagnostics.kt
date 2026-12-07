@@ -149,6 +149,14 @@ enum class DiagnosticEvent {
      * package, or signed by another key. Refused before any installer saw it.
      */
     UPDATE_REJECTED,
+
+    /**
+     * Inbound sync envelopes are failing to decrypt at a rate that cannot be
+     * explained by occasional stranger traffic on a public topic. A working
+     * family on a quiet topic sees virtually 100% decrypt success; a sustained
+     * excess of failures over successes points to a passphrase/key mismatch.
+     */
+    SYNC_DECRYPT_FAILURES_HIGH,
 }
 
 /**
@@ -271,7 +279,7 @@ object Diagnostics {
      * phone's own storage.
      */
     fun asText(raw: String, header: String, empty: String): String =
-        DiagnosticLogFormat.render(DiagnosticLogFormat.decodeAll(raw), header, empty)
+        DiagnosticLogFormat.render(DiagnosticLogFormat.decodeAll(raw.trim()), header, empty)
 
     private fun prefs(context: Context) = context.applicationContext
         .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
