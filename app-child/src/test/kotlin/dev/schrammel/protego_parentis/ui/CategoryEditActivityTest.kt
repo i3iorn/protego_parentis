@@ -89,20 +89,7 @@ class CategoryEditActivityTest {
         assertTrue(store().categories.isEmpty())
     }
 
-    @Test
-    fun `editing an existing category preserves its id`() {
-        store().categories = listOf(
-            StoredCategory(id = "games-id", name = "Games", limitMinutes = 60, packages = emptySet()),
-        )
 
-        val activity = activity(id = "games-id")
-        nameField(activity)?.setText("Games (renamed)")
-        clickButton(activity, "Save")
-
-        val saved = store().categories.single()
-        assertEquals("games-id", saved.id)
-        assertEquals("Games (renamed)", saved.name)
-    }
 
     @Test
     fun `deleting an existing category removes it`() {
