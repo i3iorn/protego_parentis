@@ -1,3 +1,10 @@
+# Builds a signed pre-release APK and publishes it as a GitHub pre-release
+# whenever a push lands on the dev branch. This lets CI shake out every commit
+# with a full release build — signing, R8, proguard, lint and all — without
+# touching the stable release channel that release.yml cuts on version tags.
+#
+# Each push produces its own pre-release named after the dev commit, so
+# Obtainium and anyone else watching gets a new candidate every time dev moves.
 name: Pre-release on dev
 
 on:
@@ -14,7 +21,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-      - name: Set up JDK 21
+        with:
+          fetch-depth: 0
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v2
+
+      - name: Set up the JDK
         uses: actions/setup-java@v4
         with:
           java-version: '21'
@@ -23,15 +36,154 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v2
 
-      - name: Build APK
-        run: ./gradlew assembleRelease --no-daemon
+      - name: Write the release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > release.jks
+          cat > keystore.properties <<KEYSTORE_PROPERTIES
+          storeFile=release.jks
+          storePassword=$RELEASE_KEYSTORE_PASSWORD
+          keyAlias=$RELEASE_KEY_ALIAS
+          keyPassword=$RELEASE_KEY_PASSWORD
+          KEYSTORE_PROPERTIES
 
-      - name: Publish GitHub Releases
-        uses: ncipollo/release-action@v1
-        with:
-          tag: "dev-$(date +%Y%m%d)"
-          name: "Pre-release from dev"
-          files: app-child/app-child-release.apk
-          token: ${{ secrets.GITHUB_TOKEN }}
-          draft: true
-          generateChangelog: true
+      - name: Build, test and assemble the signed release APK
+        run: ./gradlew build --stacktrace
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f release.jks keystore.properties
+
+      - name: Read version from Gradle
+        id: version
+        run: |
+          set -euo pipefail
+          info=$(./gradlew -q :app-child:printVersionInfo)
+          versionCode=$(echo "$info" | grep '^versionCode=' | cut -d= -f2)
+          versionName=$(echo "$info" | grep '^versionName=' | cut -d= -f2)
+          echo "version_code=$versionCode" >> $GITHUB_OUTPUT
+          echo "version_name=$versionName" >> $GITHUB_OUTPUT
+          cat > version.env <<ENV
+          VERSION_CODE=$versionCode
+          VERSION_NAME=$versionName
+          ENV
+
+      - name: Fingerprint the release signing certificate
+        id: fingerprint
+        run: |
+          set -euo pipefail
+          apk=app-child/build/outputs/apk/release/app-child-release.apk
+
+          apksigner=$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$apksigner" ]; then
+            echo "::error::apksigner was not found under ${ANDROID_HOME:?}/build-tools."
+            exit 1
+          fi
+
+          known_good=$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f \
+            | grep -E '/(3[2-5])\.[0-9]+(\.[0-9]+)?/' | sort -V | tail -n 1 || true)
+          if [ -n "$known_good" ]; then apksigner="$known_good"; fi
+          echo "Using apksigner: $apksigner"
+
+          "$apksigner" verify --print-certs "$apk" > certs.out 2> certs.err || true
+          cat certs.out certs.err
+          fingerprint=$(sed -n 's/^Signer #[0-9][0-9]* certificate SHA-256 digest: //p' certs.out \
+            | sed -n '1p')
+          if [ -z "$fingerprint" ]; then
+            fingerprint=$(sed -n 's/^.*certificate SHA-256 digest: //p' certs.err certs.out \
+              | sed -n '1p')
+          fi
+          if [ -z "$fingerprint" ]; then
+            echo "::error::No signing certificate fingerprint could be read out of $apk."
+            exit 1
+          fi
+
+          echo "fingerprint=$fingerprint" >> $GITHUB_OUTPUT
+          echo "Signing certificate SHA-256: $fingerprint"
+
+      - name: Build update.json
+        run: |
+          set -euo pipefail
+          source version.env
+
+          apk=app-child/build/outputs/apk/release/app-child-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::$apk was not produced — check the signing step above."
+            exit 1
+          fi
+
+          sha256=$(sha256sum "$apk" | cut -d' ' -f1)
+          size=$(stat -c%s "$apk")
+
+          cp "$apk" app-child-release.apk
+          cat > update.json <<MANIFEST
+          {
+            "versionCode": $VERSION_CODE,
+            "versionName": "$VERSION_NAME",
+            "apkSha256": "$sha256",
+            "apkSize": $size
+          }
+          MANIFEST
+          cat update.json
+
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          source version.env
+
+          apk=app-child/build/outputs/apk/release/app-child-release.apk
+          sha256=$(sha256sum "$apk" | cut -d' ' -f1)
+          size=$(stat -c%s "$apk")
+          fingerprint="${{ steps.fingerprint.outputs.fingerprint }}"
+
+          cat > release-notes.md <<NOTES
+          ## Dementor Watch $VERSION_NAME (pre-release from dev)
+
+          Pre-release built from dev branch. Not a stable release — use only if
+          you want to test what main will ship next.
+
+          **versionCode** $VERSION_CODE · **APK** $size bytes · **SHA-256** `$sha256`
+
+          ### Install
+
+          Download `app-child-release.apk` from this release and install it, or:
+
+          ```
+          adb install -r app-child-release.apk
+          ```
+
+          ### Check what you are installing
+
+          This release is signed with the project's release key. The SHA-256
+          fingerprint of that certificate is:
+
+          ```
+          $fingerprint
+          ```
+
+          Paste it into Obtainium's *Allowed signing cert hashes* field and it
+          will refuse any APK that is not signed with this key.
+          NOTES
+
+          cat release-notes.md
+
+      - name: Publish the GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source version.env
+
+          tag="dev-${VERSION_NAME}-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+
+          gh release create "$tag" \
+            app-child-release.apk update.json \
+            --title "Pre-release: $VERSION_NAME ($tag)" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            --prerelease
