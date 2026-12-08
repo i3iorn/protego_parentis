@@ -26,6 +26,22 @@ ENVELOPE = (
 )
 
 
+class AuthorizationTests(unittest.TestCase):
+    def test_no_credentials_is_anonymous(self):
+        self.assertIsNone(sync_monitor.authorization(None, None))
+        self.assertIsNone(sync_monitor.authorization("protego", ""))
+
+    def test_token_is_bearer_with_or_without_user(self):
+        self.assertEqual(sync_monitor.authorization(None, "tk_abc"),
+                         "Bearer tk_abc")
+        self.assertEqual(sync_monitor.authorization("protego", "tk_abc"),
+                         "Bearer tk_abc")
+
+    def test_password_without_user_is_rejected(self):
+        with self.assertRaises(ValueError):
+            sync_monitor.authorization(None, "plain-password")
+
+
 class FragmentTests(unittest.TestCase):
     def test_plain_envelope_passes_through(self):
         self.assertEqual(sync_monitor.FragmentAssembler().accept("abc123"), "abc123")

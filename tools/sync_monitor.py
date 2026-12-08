@@ -47,17 +47,26 @@ FRAGMENT_PREFIX = "F1:"
 COORDINATE_FIELDS = {"lat", "lon"}
 
 
-def authorization(user: str, password: str) -> str:
-    """Same mapping as crash_cli.py: tk_ tokens are bearer, else Basic."""
+def authorization(user, password):
+    """The Authorization header, or None for anonymous access.
+
+    Same mapping as crash_cli.py: tk_ tokens are bearer, else Basic. With
+    no credentials at all (the public ntfy.sh default) no header is sent.
+    """
+    if not password:
+        return None
     if password.startswith("tk_"):
         return f"Bearer {password}"
+    if not user:
+        raise ValueError("--user is required with a non-token password")
     raw = f"{user}:{password}".encode("utf-8")
     return "Basic " + base64.b64encode(raw).decode("utf-8")
 
 
-def fetch(host: str, topic: str, auth: str, since: str):
+def fetch(host: str, topic: str, auth, since: str):
     url = f"https://{host}/{topic}/json?poll=1&since={since}"
-    request = urllib.request.Request(url, headers={"Authorization": auth})
+    headers = {"Authorization": auth} if auth else {}
+    request = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         for line in response:
             line = line.strip()
@@ -267,7 +276,8 @@ def _secret(args, flag_value, file_value, env_name, prompt):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--topic", required=True, help="family sync topic")
-    parser.add_argument("--user", required=True, help="ntfy username")
+    parser.add_argument("--user",
+                        help="ntfy username (omit for anonymous/public topics)")
     parser.add_argument("--password", help="ntfy password or token (tk_...)")
     parser.add_argument("--password-file", help="file holding it")
     parser.add_argument("--passphrase", help="family passphrase (enables decrypt)")
@@ -285,7 +295,8 @@ def main() -> int:
     args = parser.parse_args()
 
     password = _secret(args, args.password, args.password_file,
-                       "NTFY_PASSWORD", "ntfy password/token: ")
+                       "NTFY_PASSWORD",
+                       "ntfy password/token: " if args.user else None)
     passphrase = _secret(args, args.passphrase, args.passphrase_file,
                          "PROTEGO_PASSPHRASE", None)
     key = None
@@ -296,7 +307,11 @@ def main() -> int:
             print(f"cannot derive key: {error}", file=sys.stderr)
             return 2
     monitor = Monitor(key, args.show_fields, args.show_coordinates, args.json)
-    auth = authorization(args.user, password)
+    try:
+        auth = authorization(args.user, password)
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
     print(f"topic: {args.topic} (decrypt={'on' if key else 'metadata only'})",
           file=sys.stderr)
 
