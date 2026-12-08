@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure-JVM test for [decryptFailuresDominate], which needs no Android framework. */
+/** Pure-JVM test for [decryptFailuresDominate] and friends, needing no Android framework. */
 class SyncHealthCheckTest {
 
     @Test
@@ -12,6 +12,13 @@ class SyncHealthCheckTest {
         assertTrue(decryptFailuresDominate(succeeded = 0, failed = 10))
         assertTrue(decryptFailuresDominate(succeeded = 3, failed = 10))
         assertTrue(decryptFailuresDominate(succeeded = 1, failed = 10))
+    }
+
+    @Test
+    fun `the generalised rule the other stages use agrees with the decrypt one`() {
+        assertTrue(failuresDominate(succeeded = 0, failed = 10))
+        assertFalse(failuresDominate(succeeded = 30, failed = 10))
+        assertFalse(failuresDominate(succeeded = 0, failed = 9))
     }
 
     @Test
@@ -29,5 +36,13 @@ class SyncHealthCheckTest {
     fun `too few failures to be meaningful`() {
         assertFalse(decryptFailuresDominate(succeeded = 0, failed = 9))
         assertFalse(decryptFailuresDominate(succeeded = 0, failed = 0))
+    }
+
+    @Test
+    fun `a success is stale only once the age passes the limit`() {
+        val day = 24L * 60 * 60 * 1000
+        assertFalse(successIsStale(lastSuccessMillis = 0, nowMillis = day, maxAgeMillis = day))
+        assertTrue(successIsStale(lastSuccessMillis = 0, nowMillis = day + 1, maxAgeMillis = day))
+        assertFalse(successIsStale(lastSuccessMillis = 500, nowMillis = 500, maxAgeMillis = 0))
     }
 }

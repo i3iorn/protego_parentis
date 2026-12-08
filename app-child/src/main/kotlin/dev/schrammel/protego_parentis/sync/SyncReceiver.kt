@@ -162,6 +162,7 @@ class SyncReceiver(
 
             when (val result = client.poll(since)) {
                 is TransportResult.Failed -> {
+                    health.record(SyncHealthCheck.Stage.POLL, success = false)
                     // The message is a transport error, never message content.
                     Diagnostics.record(
                         appContext,
@@ -175,6 +176,7 @@ class SyncReceiver(
                 }
 
                 is TransportResult.Ok -> {
+                    health.record(SyncHealthCheck.Stage.POLL, success = true)
                     val applied = result.value.count { envelope -> apply(key, envelope) }
                     config.recordPolledAt(Instant.now())
                     replica.keepReplicaCurrent()

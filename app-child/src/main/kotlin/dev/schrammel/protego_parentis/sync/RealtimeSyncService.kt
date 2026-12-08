@@ -45,6 +45,7 @@ class RealtimeSyncService : Service() {
 
     private lateinit var coordinator: SyncCoordinator
     private lateinit var config: SyncConfigStore
+    private lateinit var health: SyncHealthCheck
     private lateinit var executor: ExecutorService
 
     @Volatile private var stopped = false
@@ -65,6 +66,7 @@ class RealtimeSyncService : Service() {
         super.onCreate()
         coordinator = SyncGraph.get(this)
         config = SyncConfigStore(this)
+        health = SyncHealthCheck(this)
         executor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "dementor-realtime-sync").apply { isDaemon = true }
         }
@@ -137,6 +139,7 @@ class RealtimeSyncService : Service() {
                 backoffMillis = MIN_BACKOFF_MILLIS
             } else {
                 Log.d(TAG, "Realtime stream failed", connected.exceptionOrNull())
+                health.record(SyncHealthCheck.Stage.STREAM, success = false)
                 Diagnostics.record(this, DiagnosticEvent.SYNC_STREAM_FAILED)
             }
 
@@ -168,6 +171,7 @@ class RealtimeSyncService : Service() {
             if (code !in 200..299) {
                 error("server returned $code")
             }
+            health.record(SyncHealthCheck.Stage.STREAM, success = true)
             connection.inputStream.bufferedReader().use { reader ->
                 while (!stopped) {
                     val line = reader.readLine() ?: break
@@ -188,7 +192,14 @@ class RealtimeSyncService : Service() {
         // doing that on the SSE read thread stalled the stream for the whole
         // derivation while every queued message waited behind it.
         SyncKeying.execute {
-            val key = SyncKeying.keyFor(config.load()) ?: return@execute
+            val key = SyncKeying.keyFor(config.load())
+            if (key == null) {
+                // Same silent-drop shape the poll path already guards: without
+                // this line a stream-delivered envelope vanished with no trace
+                // anywhere when the passphrase could not be stretched.
+                Diagnostics.record(this, DiagnosticEvent.SYNC_KEY_UNAVAILABLE)
+                return@execute
+            }
             coordinator.receiveEnvelope(key, envelope)
         }
     }

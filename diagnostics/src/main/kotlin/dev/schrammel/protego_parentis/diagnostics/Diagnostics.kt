@@ -157,6 +157,20 @@ enum class DiagnosticEvent {
      * excess of failures over successes points to a passphrase/key mismatch.
      */
     SYNC_DECRYPT_FAILURES_HIGH,
+
+    /**
+     * Outbound publishes are failing at the same dominant rate [SYNC_DECRYPT_FAILURES_HIGH]
+     * describes inbound — counts only, never which message or where it was going.
+     * A phone whose publishes all fail (bad relay credentials, server down) was
+     * previously invisible here except as a pile of individual failure lines.
+     */
+    SYNC_PUBLISH_FAILURES_HIGH,
+
+    /** Inbound polls failing dominantly — see [SYNC_PUBLISH_FAILURES_HIGH]. */
+    SYNC_POLL_FAILURES_HIGH,
+
+    /** The realtime stream failing to (re)connect dominantly — see [SYNC_PUBLISH_FAILURES_HIGH]. */
+    SYNC_STREAM_FAILURES_HIGH,
 }
 
 /**
