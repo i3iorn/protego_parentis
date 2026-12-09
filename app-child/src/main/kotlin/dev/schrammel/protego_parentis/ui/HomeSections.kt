@@ -62,7 +62,6 @@ enum class HomeDestination {
     APP_CONTROL,
     WEB_FILTER,
     PLACES,
-    ARRIVALS,
     NIGHTSCOUT,
     GOAL,
     BONUS,
@@ -128,11 +127,16 @@ internal fun homeSections(role: DeviceRole, isEnabled: (Feature) -> Boolean): Li
                     add(HomeRow(R.string.rules_row_goal, R.string.rules_row_goal_detail, HomeDestination.GOAL))
                 }
                 if (isEnabled(Feature.REQUESTS)) {
+                    // The ask itself, not the inbox: the dashboard carries the
+                    // same row, but a child who goes looking in the menu for
+                    // "how do I ask" must land on the asking screen (compose
+                    // and history together), not on an inbox view whose one
+                    // job on this phone was showing answers.
                     add(
                         HomeRow(
-                            R.string.rules_row_requests,
-                            R.string.rules_row_requests_detail,
-                            HomeDestination.REQUEST_INBOX,
+                            R.string.home_open_requests,
+                            R.string.home_open_requests_detail,
+                            HomeDestination.REQUESTS,
                         ),
                     )
                 }
@@ -217,9 +221,9 @@ internal fun homeSections(role: DeviceRole, isEnabled: (Feature) -> Boolean): Li
                 if (isEnabled(Feature.PLACES)) {
                     add(
                         HomeRow(
-                            R.string.rules_row_places_alerts,
-                            R.string.rules_row_places_alerts_detail,
-                            HomeDestination.ARRIVALS,
+                            R.string.rules_row_places_both,
+                            R.string.rules_row_places_both_detail,
+                            HomeDestination.PLACES,
                         ),
                     )
                 }
@@ -414,7 +418,6 @@ internal fun iconFor(destination: HomeDestination): Int = when (destination) {
     HomeDestination.APP_CONTROL -> R.drawable.ic_dest_app_control
     HomeDestination.WEB_FILTER -> R.drawable.ic_dest_web_filter
     HomeDestination.PLACES -> R.drawable.ic_dest_pin
-    HomeDestination.ARRIVALS -> R.drawable.ic_dest_arrivals
     HomeDestination.NIGHTSCOUT -> R.drawable.ic_dest_nightscout
     HomeDestination.GOAL -> R.drawable.ic_dest_goal
     HomeDestination.BONUS -> R.drawable.ic_dest_bonus

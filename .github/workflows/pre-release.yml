@@ -1,41 +1,98 @@
 # Builds a signed pre-release APK and publishes it as a GitHub pre-release
-# whenever a push lands on the dev branch. This lets CI shake out every commit
-# with a full release build — signing, R8, proguard, lint and all — without
-# touching the stable release channel that release.yml cuts on version tags.
+# whenever a push lands on the dev branch, and verifies (tests + lint, no
+# signing, no publishing) a pull request aimed at dev. This lets CI shake out
+# every dev commit with a full release build -- signing, R8, lint and all --
+# without touching the stable release channel that release.yml cuts on
+# version tags.
 #
-# Each push produces its own pre-release named after the dev commit, so
-# Obtainium and anyone else watching gets a new candidate every time dev moves.
+# Each dev push produces its own pre-release named after the dev commit, so
+# Obtainium and anyone else watching gets a new candidate every time dev
+# moves. A pre-release is invisible to /releases/latest, so the app's own
+# updater on stable phones never sees these builds.
+#
+# PRs to dev do NOT publish: fork PRs have no access to the signing secrets
+# at all, and even same-repo PRs shouldn't mint a release candidate for code
+# that isn't on dev yet. They get the verify job only.
 name: Pre-release on dev
 
 on:
   push:
     branches: [dev]
+  pull_request:
+    branches: [dev]
 
+# Read-only by default. Only the publish job below may create a release, and
+# it declares its own write permission there.
 permissions:
-  contents: write
+  contents: read
+
+# A newer PR head supersedes the verify run in flight for it; a dev push
+# must never cancel a publish already under way, or two pushes could race
+# to create releases (and the older one's artifacts would silently win or
+# lose depending on timing).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-and-publish:
-    name: Build, sign and publish pre-release
+  # PRs to dev only. Pushes to dev are gated by the publish job's own
+  # `./gradlew build` (tests + lint + signed release assembly), so running
+  # test+lint here as well would just pay for the same checks twice.
+  # test.yml/lint.yml already cover pull requests themselves; this job is
+  # the "the pre-release pipeline can build this" signal for a PR.
+  verify:
+    name: Verify (PRs to dev)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # Every action is pinned to a commit SHA, not a tag (#283) -- the
+      # same rule release.yml follows, kept here so a moved tag in a shared
+      # action cannot change what this pipeline executes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate the Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v2
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Set up the JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '21'
           distribution: 'temurin'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v2
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      - name: Test, lint and assemble the debug APK
+        run: ./gradlew test lint :app-child:assembleDebug --stacktrace
+
+  build-and-publish:
+    name: Build, sign and publish pre-release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Set up the JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      # Written fresh on every run from repository secrets, never committed
+      # anywhere -- the same arrangement release.yml uses.
       - name: Write the release keystore
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -52,6 +109,10 @@ jobs:
           keyPassword=$RELEASE_KEY_PASSWORD
           KEYSTORE_PROPERTIES
 
+      # `build`, not just `assembleRelease`: every unit test and Android
+      # lint run first, held to the same bar as release.yml, so a dev push
+      # that would break the release build fails here within minutes
+      # instead of at tag time.
       - name: Build, test and assemble the signed release APK
         run: ./gradlew build --stacktrace
 
@@ -72,7 +133,11 @@ jobs:
           VERSION_CODE=$versionCode
           VERSION_NAME=$versionName
           ENV
+          cat version.env
 
+      # The fingerprint of the certificate this pre-release is signed with,
+      # read out of the APK about to be published (see release.yml for why
+      # the known-good apksigner preference and the raw output dump exist).
       - name: Fingerprint the release signing certificate
         id: fingerprint
         run: |
@@ -106,6 +171,32 @@ jobs:
           echo "fingerprint=$fingerprint" >> $GITHUB_OUTPUT
           echo "Signing certificate SHA-256: $fingerprint"
 
+      # Same 16 KB page-size guard as release.yml: passes silently while
+      # the APK has no native libraries, and becomes a real alignment
+      # check the day one appears.
+      - name: Check native libraries for 16 KB alignment
+        run: |
+          set -euo pipefail
+          apk=app-child/build/outputs/apk/release/app-child-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::$apk was not produced; this check cannot run."
+            exit 1
+          fi
+          libs=$(unzip -Z1 "$apk" 'lib/*' 2>/dev/null || true)
+          if [ -z "$libs" ]; then
+            echo "No native libraries in the release APK, so 16 KB pages are supported by construction."
+            exit 0
+          fi
+          echo "Native libraries found:"
+          echo "$libs"
+          zipalign=$(find "${ANDROID_HOME:?}/build-tools" -name zipalign -type f | sort -V | tail -n 1)
+          if [ -z "$zipalign" ]; then
+            echo "::error::A native library has appeared and zipalign is not available to check its alignment. See https://developer.android.com/guide/practices/page-sizes"
+            exit 1
+          fi
+          # -P 16 is the page-size alignment; 4 is the ordinary entry alignment.
+          "$zipalign" -c -P 16 -v 4 "$apk"
+
       - name: Build update.json
         run: |
           set -euo pipefail
@@ -113,7 +204,7 @@ jobs:
 
           apk=app-child/build/outputs/apk/release/app-child-release.apk
           if [ ! -f "$apk" ]; then
-            echo "::error::$apk was not produced — check the signing step above."
+            echo "::error::$apk was not produced -- check the signing step above."
             exit 1
           fi
 
@@ -144,27 +235,27 @@ jobs:
           cat > release-notes.md <<NOTES
           ## Dementor Watch $VERSION_NAME (pre-release from dev)
 
-          Pre-release built from dev branch. Not a stable release — use only if
+          Pre-release built from dev branch. Not a stable release -- use only if
           you want to test what main will ship next.
 
           **versionCode** $VERSION_CODE · **APK** $size bytes · **SHA-256** `$sha256`
 
           ### Install
 
-          Download `app-child-release.apk` from this release and install it, or:
+          Download \`app-child-release.apk\` from this release and install it, or:
 
-          ```
+          \`\`\`
           adb install -r app-child-release.apk
-          ```
+          \`\`\`
 
           ### Check what you are installing
 
           This release is signed with the project's release key. The SHA-256
           fingerprint of that certificate is:
 
-          ```
+          \`\`\`
           $fingerprint
-          ```
+          \`\`\`
 
           Paste it into Obtainium's *Allowed signing cert hashes* field and it
           will refuse any APK that is not signed with this key.
@@ -181,9 +272,13 @@ jobs:
 
           tag="dev-${VERSION_NAME}-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
 
+          # --target pins the new tag to the commit that was just built.
+          # Without it, gh tags the default branch's HEAD (main), and the
+          # pre-release would silently point at the wrong code.
           gh release create "$tag" \
             app-child-release.apk update.json \
             --title "Pre-release: $VERSION_NAME ($tag)" \
             --notes-file release-notes.md \
             --generate-notes \
+            --target "$GITHUB_SHA" \
             --prerelease

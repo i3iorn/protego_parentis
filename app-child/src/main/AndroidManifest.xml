@@ -138,23 +138,29 @@
             android:exported="false"
             android:parentActivityName=".ui.ParentHomeActivity" />
 
+        <!-- One inbox on either phone (see InboxActivity); the notification
+             back stack is rooted at whichever home this phone has, so this
+             declared parent is only the fallback. -->
         <activity android:windowSoftInputMode="adjustResize"
-                    android:name=".ui.ParentInboxActivity"
+            android:name=".ui.InboxActivity"
             android:exported="false"
             android:parentActivityName=".ui.ParentHomeActivity" />
 
         <!--
           Reached through Rules now, not the dashboard directly (#78 part 3) —
           Rules is what makes the daily limit and bonus time reachable at all
-          on a parent's phone, local or remote.
+          on a parent's phone, local or remote. One screen on either phone:
+          locally it applies the grant, remotely it sends it (BonusActivity).
         -->
         <activity android:windowSoftInputMode="adjustResize"
-            android:name=".ui.ParentBonusActivity"
+            android:name=".ui.BonusActivity"
             android:exported="false"
             android:parentActivityName=".ui.HomeActivity" />
 
+        <!-- One child picker for rules, its controls and feature settings;
+             only reached with more than one managed phone (ChildPickerActivity). -->
         <activity android:windowSoftInputMode="adjustResize"
-            android:name=".ui.RulesetPickerActivity"
+            android:name=".ui.ChildPickerActivity"
             android:exported="false"
             android:parentActivityName=".ui.ParentHomeActivity" />
 
@@ -275,11 +281,6 @@
             android:parentActivityName=".ui.HomeActivity" />
 
         <activity android:windowSoftInputMode="adjustResize"
-            android:name=".ui.PlaceAlertsActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.HomeActivity" />
-
-        <activity android:windowSoftInputMode="adjustResize"
             android:name=".ui.PlacesActivity"
             android:exported="false"
             android:parentActivityName=".ui.ContextRulesActivity" />
@@ -353,12 +354,6 @@
             android:exported="false"
             android:parentActivityName=".ui.SettingsActivity" />
 
-        <!-- Only reached when a parent's family has more than one managed phone. -->
-        <activity android:windowSoftInputMode="adjustResize"
-            android:name=".ui.FeatureSettingsPickerActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.SettingsActivity" />
-
         <!-- Behind Settings now, not More — More was deleted in #78 part 2. -->
         <activity android:windowSoftInputMode="adjustResize"
             android:name=".ui.NotificationSettingsActivity"
@@ -390,11 +385,6 @@
             android:parentActivityName=".ui.HomeActivity" />
 
         <activity android:windowSoftInputMode="adjustResize"
-            android:name=".ui.RequestInboxActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.HomeActivity" />
-
-        <activity android:windowSoftInputMode="adjustResize"
             android:name=".ui.WeekActivity"
             android:exported="false"
             android:parentActivityName=".ui.HomeActivity" />
@@ -419,11 +409,6 @@
 
         <activity android:windowSoftInputMode="adjustResize"
             android:name=".ui.AppLimitsActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.HomeActivity" />
-
-        <activity android:windowSoftInputMode="adjustResize"
-            android:name=".ui.BonusTimeActivity"
             android:exported="false"
             android:parentActivityName=".ui.HomeActivity" />
 

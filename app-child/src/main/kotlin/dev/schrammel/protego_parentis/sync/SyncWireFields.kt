@@ -77,6 +77,14 @@ internal object SyncWireFields {
     /** Which device a PIN-recovery approval is about — the phone whose PIN is lost. */
     const val FIELD_TARGET_DEVICE = "targetDevice"
 
+    /**
+     * Which one phone a directed command (bonus time) is for, in a family
+     * topic every managed phone listens on. Absent on messages from older
+     * builds, which every phone applied — the receiver treats absent as
+     * "everyone", present-but-not-mine as "not for me".
+     */
+    const val FIELD_RECIPIENT_DEVICE = "recipientDevice"
+
     /** Minutes, then the label — so a label containing a digit cannot confuse it. */
     const val APP_SEPARATOR = ':'
 

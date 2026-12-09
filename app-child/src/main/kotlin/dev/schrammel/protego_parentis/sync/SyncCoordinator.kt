@@ -95,8 +95,8 @@ class SyncCoordinator(context: Context, signer: Signer = KeystoreSigner()) {
     fun publishDecision(id: String, state: RequestState, note: String?) =
         publisher.publishDecision(id, state, note)
 
-    /** Sends bonus time to the child's phone. */
-    fun publishBonus(minutes: Int) = publisher.publishBonus(minutes)
+    /** Sends bonus time to one child's phone (unaddressed when [recipient] is null). */
+    fun publishBonus(minutes: Int, recipient: DeviceId? = null) = publisher.publishBonus(minutes, recipient)
 
     /** Says the child device is still alive and still working (TR-2). */
     fun publishHeartbeat(heartbeat: Heartbeat, force: Boolean = false) =

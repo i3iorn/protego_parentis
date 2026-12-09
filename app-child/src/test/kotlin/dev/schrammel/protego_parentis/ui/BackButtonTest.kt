@@ -66,7 +66,7 @@ class BackButtonTest {
     @Test
     fun `a screen below the parent's dashboard offers a way back`() {
         RoleStore(context).choose(DeviceRole.PARENT)
-        val activity = build(ParentInboxActivity::class.java)
+        val activity = build(InboxActivity::class.java)
 
         assertTrue(
             "a screen below a dashboard must offer a way back",

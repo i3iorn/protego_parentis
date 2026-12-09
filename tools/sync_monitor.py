@@ -34,6 +34,7 @@ import base64
 import hashlib
 import json
 import os
+import socket
 import sys
 import time
 import urllib.error
@@ -45,6 +46,8 @@ ENVELOPE_VERSION = 1
 NONCE_BYTES = 12
 FRAGMENT_PREFIX = "F1:"
 COORDINATE_FIELDS = {"lat", "lon"}
+MAX_REACH_ATTEMPTS = 3  # transient getaddrinfo failures retry before failing
+RETRY_DELAY_SECONDS = 5
 
 
 def authorization(user, password):
@@ -64,14 +67,47 @@ def authorization(user, password):
 
 
 def fetch(host: str, topic: str, auth, since: str):
+    """Open the request and return an iterator over parsed JSON lines.
+
+    Opens the connection eagerly so DNS errors surface at call time,
+    not when the iterator is first advanced.
+    """
     url = f"https://{host}/{topic}/json?poll=1&since={since}"
     headers = {"Authorization": auth} if auth else {}
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as response:
-        for line in response:
-            line = line.strip()
-            if line:
-                yield json.loads(line)
+    response = urllib.request.urlopen(request, timeout=30)
+
+    def lines():
+        try:
+            for line in response:
+                line = line.strip()
+                if line:
+                    yield json.loads(line)
+        finally:
+            response.close()
+
+    return lines()
+
+
+def fetch_with_retry(host: str, topic: str, auth, since: str):
+    """fetch() with retries on transient DNS (getaddrinfo) failures.
+
+    The host machine uses DNS-over-HTTPS; getaddrinfo can fail
+    transiently. Retry MAX_REACH_ATTEMPTS times with
+    RETRY_DELAY_SECONDS between attempts before giving up.
+    """
+    for attempt in range(1, MAX_REACH_ATTEMPTS + 1):
+        try:
+            return fetch(host, topic, auth, since)
+        except urllib.error.URLError as error:
+            if not isinstance(error.reason, socket.gaierror) \
+                    or attempt >= MAX_REACH_ATTEMPTS:
+                raise
+            print(f"cannot reach {host}: {error.reason} "
+                  f"(attempt {attempt}/{MAX_REACH_ATTEMPTS}, "
+                  f"retrying in {RETRY_DELAY_SECONDS}s)",
+                  file=sys.stderr)
+            time.sleep(RETRY_DELAY_SECONDS)
 
 
 def parse_fragment(wire: str):
@@ -317,7 +353,7 @@ def main() -> int:
 
     while True:
         try:
-            for raw in fetch(args.host, args.topic, auth, args.since):
+            for raw in fetch_with_retry(args.host, args.topic, auth, args.since):
                 if raw.get("event") != "message":
                     continue
                 when = time.strftime("%Y-%m-%d %H:%M:%S",

@@ -23,9 +23,9 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/** [BonusTimeActivity]'s device/category grant buttons and its "clear" action. */
+/** [BonusActivity]'s device/category grant buttons and its "clear" action (the managed phone's side). */
 @RunWith(RobolectricTestRunner::class)
-class BonusTimeActivityTest {
+class BonusActivityTest {
 
     private val context get() = RuntimeEnvironment.getApplication()
 
@@ -38,7 +38,7 @@ class BonusTimeActivityTest {
     fun tearDown() = ParentSession.lock()
 
     private fun activity() =
-        Robolectric.buildActivity(BonusTimeActivity::class.java, BonusTimeActivity.intent(context)).setup().get()
+        Robolectric.buildActivity(BonusActivity::class.java, BonusActivity.intent(context)).setup().get()
 
     @Test
     fun `tapping a device amount grants that much bonus time`() {
@@ -139,7 +139,7 @@ class BonusTimeActivityTest {
         assertTrue(grants().active(Instant.now()).isEmpty())
     }
 
-    private fun clickButton(activity: BonusTimeActivity, text: String) {
+    private fun clickButton(activity: BonusActivity, text: String) {
         val button = findAll(activity.window.decorView) { it is Button && it.text.toString() == text }
             .filterIsInstance<Button>()
             .firstOrNull()

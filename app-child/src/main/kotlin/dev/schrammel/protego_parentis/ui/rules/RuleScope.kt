@@ -39,7 +39,7 @@ object RuleTargets {
     /**
      * The ruleset [activity] should edit, or null if a parent's phone has more
      * than one managed phone and none was named — the caller's cue to show
-     * [RulesetPickerActivity] instead of guessing.
+     * [ChildPickerActivity] instead of guessing.
      */
     fun resolve(activity: Activity): RuleScope? {
         val requested = activity.intent.getStringExtra(EXTRA_CHILD_ID)?.let(::DeviceId)

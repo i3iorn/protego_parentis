@@ -53,7 +53,7 @@ class RuleDestinationsTest {
         RulesEntry.launchControl(activity, HomeDestination.BONUS)
 
         assertEquals(
-            BonusTimeActivity::class.java.name,
+            BonusActivity::class.java.name,
             shadowOf(activity).nextStartedActivity?.component?.className,
         )
     }
@@ -65,10 +65,11 @@ class RuleDestinationsTest {
 
         RulesEntry.launchControl(activity, HomeDestination.BONUS)
 
-        assertEquals(
-            ParentBonusActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity?.component?.className,
-        )
+        val sent = shadowOf(activity).nextStartedActivity
+        assertEquals(BonusActivity::class.java.name, sent?.component?.className)
+        // The whole point of the picker: the grant is addressed to this child,
+        // so a sibling sharing the family topic does not also receive it.
+        assertEquals("CHILD1", sent?.getStringExtra(BonusActivity.EXTRA_TARGET_CHILD))
     }
 
     /**
@@ -78,14 +79,14 @@ class RuleDestinationsTest {
      * so a remote target gets its own direct door to them instead.
      */
     @Test
-    fun `on the managed phone itself, places opens arrival announcements`() {
+    fun `on the managed phone itself, places opens the places screen - arrivals included`() {
         RoleStore(context).choose(DeviceRole.CHILD)
         LocalDeviceId.useInTests("THISPHONE")
 
-        RulesEntry.launchControl(activity, HomeDestination.ARRIVALS)
+        RulesEntry.launchControl(activity, HomeDestination.PLACES)
 
         assertEquals(
-            PlaceAlertsActivity::class.java.name,
+            PlacesActivity::class.java.name,
             shadowOf(activity).nextStartedActivity?.component?.className,
         )
     }

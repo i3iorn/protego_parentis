@@ -158,18 +158,20 @@ class HomeSectionsTest {
     }
 
     /**
-     * The dashboard carries the two things a child comes here to do - ask for
-     * more time, see their week - so the menu does not also list them. The
-     * rules themselves are on the dashboard too, under their own row.
+     * Asking for more time is the one thing a child comes to the menu to do
+     * that they cannot find by looking at a dashboard summary, so the row is
+     * in the menu (and on the dashboard too). "See my week" stays dashboard-
+     * only: it is a look-back summary, already reached from the top screen.
      */
     @Test
-    fun `the menu leaves out the rows the dashboard carries`() {
+    fun `the menu carries the request for more time`() {
         val menu = homeSections(DeviceRole.CHILD, allOn()::isEnabled)
             .flatMap { it.rows }
             .map { it.destination }
 
-        assertFalse("ask for more time stays on the dashboard", HomeDestination.REQUESTS in menu)
+        assertTrue("ask for more time is in the child's menu", HomeDestination.REQUESTS in menu)
         assertFalse("see my week stays on the dashboard", HomeDestination.WEEK in menu)
+        assertFalse("the answering inbox is not the child's menu row", HomeDestination.REQUEST_INBOX in menu)
     }
 
     @Test
@@ -200,11 +202,11 @@ class HomeSectionsTest {
             HomeDestination.APP_LIMITS,
             HomeDestination.APP_CONTROL,
             HomeDestination.WEB_FILTER,
-            HomeDestination.ARRIVALS,
+            HomeDestination.PLACES,
             HomeDestination.NIGHTSCOUT,
             HomeDestination.GOAL,
             HomeDestination.BONUS,
-            HomeDestination.REQUEST_INBOX,
+            HomeDestination.REQUESTS,
             HomeDestination.AUTO_APPROVE,
         ).forEach { assertTrue("$it must be in the menu", it in menu) }
     }

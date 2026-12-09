@@ -2,10 +2,6 @@ package dev.schrammel.protego_parentis.ui
 
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
-import android.widget.LinearLayout
-import dev.schrammel.protego_parentis.R
-import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
@@ -21,7 +17,7 @@ import dev.schrammel.protego_parentis.ui.rules.RuleTargets
  *
  * With one managed phone — every family today — this never shows a picker at
  * all: [ContextRulesActivity] opens directly, targeting that one child. Nothing
- * here so much as constructs [RulesetPickerActivity] unless the roster actually
+ * here so much as constructs [ChildPickerActivity] unless the roster actually
  * holds a second one, which is what keeps a single-child family from ever
  * seeing a hint that a second could exist (the constraint recorded on #43).
  */
@@ -31,7 +27,7 @@ object RulesEntry {
         if (children.size <= 1) {
             context.startActivity(ContextRulesActivity.intent(context, children.singleOrNull()?.id))
         } else {
-            context.startActivity(RulesetPickerActivity.intent(context))
+            context.startActivity(ChildPickerActivity.rulesIntent(context))
         }
     }
 
@@ -50,7 +46,7 @@ object RulesEntry {
         if (children.size <= 1) {
             context.startActivity(controlIntent(context, destination, children.singleOrNull()?.id))
         } else {
-            context.startActivity(RulesetPickerActivity.intent(context, destination))
+            context.startActivity(ChildPickerActivity.rulesIntent(context, destination))
         }
     }
 
@@ -80,68 +76,16 @@ object RulesEntry {
         HomeDestination.APP_CONTROL -> AppControlActivity.intent(context, childId)
         HomeDestination.WEB_FILTER -> WebFilterActivity.intent(context)
         HomeDestination.PLACES -> PlacesActivity.intent(context, childId)
-        HomeDestination.ARRIVALS -> PlaceAlertsActivity.intent(context, childId)
         HomeDestination.NIGHTSCOUT -> NightscoutActivity.intent(context)
         HomeDestination.GOAL -> Intent(context, GoalActivity::class.java)
-        // Bonus time is one screen for a child's phone and another for a
-        // parent's view of it, and which one this is follows from the same
-        // question the rest of these do: whose phone is this about.
-        HomeDestination.BONUS ->
-            if (childId == null) BonusTimeActivity.intent(context) else ParentBonusActivity.intent(context)
-        HomeDestination.REQUEST_INBOX -> RequestInboxActivity.intent(context)
+        // Bonus time is one screen on either phone: it applies locally where
+        // the grant store lives and sends a message where it does not, and
+        // which of those this is follows from whose phone this is — see
+        // BonusActivity.
+        HomeDestination.BONUS -> BonusActivity.intent(context, childId)
+        HomeDestination.REQUEST_INBOX -> InboxActivity.intent(context)
         HomeDestination.AUTO_APPROVE -> AutoApprovalActivity.intent(context, childId)
         else -> error("$destination is not a control")
     }
 }
 
-/** Which managed phone's rules to edit — only ever reached when there is more than one. */
-class RulesetPickerActivity : ParentRoleActivity() {
-
-    private lateinit var column: LinearLayout
-
-    /**
-     * The control the picker is choosing a phone for, when it was opened to
-     * reach one rather than the rules list.
-     */
-    private var destination: HomeDestination? = null
-
-    override fun onParentPhoneReady(savedInstanceState: Bundle?) {
-        destination = intent.getStringExtra(EXTRA_DESTINATION)?.let { name ->
-            enumOrNull<HomeDestination>(name)
-        }
-        column = contentColumn()
-        showColumn(column)
-        render()
-    }
-
-    override fun onParentPhoneResumed() = render()
-
-    private fun render() {
-        column.removeAllViews()
-        column.addView(screenTitle(getString(R.string.rules_picker_title)))
-        column.addView(captionText(getString(R.string.rules_picker_hint)))
-
-        val children = RosterStore(this).children()
-        column.addView(
-            group(
-                children.map { child ->
-                    navigationRow(title = child.name, subtitle = "") {
-                        val chosen = destination
-                        if (chosen == null) {
-                            startActivity(ContextRulesActivity.intent(this, child.id))
-                        } else {
-                            startActivity(RulesEntry.controlIntentFor(this, chosen, child.id))
-                        }
-                    }
-                },
-            ),
-        )
-    }
-
-    companion object {
-        private const val EXTRA_DESTINATION = "rulesPickerDestination"
-
-        internal fun intent(context: Context, destination: HomeDestination? = null): Intent =            Intent(context, RulesetPickerActivity::class.java)
-                .apply { destination?.let { putExtra(EXTRA_DESTINATION, it.name) } }
-    }
-}

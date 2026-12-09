@@ -3,12 +3,18 @@ package dev.schrammel.protego_parentis.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.model.Request
+import dev.schrammel.protego_parentis.model.RequestId
 import dev.schrammel.protego_parentis.model.RequestState
+import dev.schrammel.protego_parentis.rules.RequestCoordinator
+import dev.schrammel.protego_parentis.rules.TargetLabels
+import dev.schrammel.protego_parentis.security.DeviceRole
+import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.InboxStore
 import dev.schrammel.protego_parentis.sync.IncomingRequest
 import dev.schrammel.protego_parentis.sync.PinRecoveryHandler
@@ -18,24 +24,44 @@ import dev.schrammel.protego_parentis.sync.SyncGraph
 import java.time.Instant
 
 /**
- * Answering requests from a parent's own phone.
+ * Answering a child's requests for more time — one screen on either phone.
  *
- * The counterpart of [RequestInboxActivity], which does the same job while
- * standing on the child's device. They are separate because the two situations
- * are genuinely different: that one holds the grant store and can apply the time
- * itself, this one can only say yes and let the child's phone do the applying.
+ * What differs is only where the answer is acted on, and that follows from
+ * whose phone this is:
  *
- * A decision here is published and then recorded locally as settled. If the
- * message never reaches the child the request simply expires unanswered, which is
- * the honest failure: better than a parent believing they granted time that the
- * child never received.
+ * - On the managed phone the local request store and grant store are right
+ *   here, so approving applies the time immediately — and the PIN guards it,
+ *   because whoever holds that phone must not answer their own request.
+ * - On a parent's own phone the requests arrived over sync, and a decision
+ *   can only be published for the child's phone to apply. If the message
+ *   never reaches it the request simply expires unanswered, which is the
+ *   honest failure: better than a parent believing they granted time the
+ *   child never received. No PIN here either (see [BonusActivity] for the
+ *   same reasoning) — except approving a lost-PIN recovery, which re-enters
+ *   the PIN on purpose, because that answer hands over control of a gate.
+ *
+ * [requiresPin] carries the split. These used to be two activities
+ * (RequestInboxActivity locally, ParentInboxActivity remotely) answering
+ * the same cards from two different stores.
  */
-class ParentInboxActivity : ParentRoleActivity() {
+class InboxActivity : ParentGatedActivity() {
 
+    private lateinit var column: LinearLayout
     private lateinit var sync: SyncCoordinator
+
+    // Parent's phone only; initialised in onCreate when this is one.
     private lateinit var inbox: InboxStore
     private lateinit var pinRecovery: PinRecoveryHandler
-    private lateinit var column: LinearLayout
+
+    // Managed phone only; initialised in onCreate when this is one.
+    private lateinit var coordinator: RequestCoordinator
+
+    /** Whether this visit is on a parent's own phone — read once, lazily, for [requiresPin]. */
+    private val isParentPhone: Boolean by lazy {
+        RoleStore(this).roleOrChild == DeviceRole.PARENT
+    }
+
+    override fun requiresPin(): Boolean = !isParentPhone
 
     /** The recovery request being approved, held until the PIN re-entry returns. */
     private var pendingRecovery: PinRecoveryStore.IncomingRequest? = null
@@ -56,28 +82,112 @@ class ParentInboxActivity : ParentRoleActivity() {
             getString(R.string.inbox_recovery_approved),
             ok = true,
         )
-        render()
+        renderParent()
     }
 
-    override fun onParentPhoneReady(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
         sync = SyncGraph.get(this)
-        inbox = InboxStore(this)
-        pinRecovery = PinRecoveryHandler(this)
-
+        if (isParentPhone) {
+            inbox = InboxStore(this)
+            pinRecovery = PinRecoveryHandler(this)
+        } else {
+            // So a second parent phone sees that this one has already answered.
+            coordinator = RequestCoordinator(this, onDecided = sync::publishDecision)
+        }
         column = contentColumn()
         showColumn(column)
     }
 
-    override fun onParentPhoneResumed() {
-        render()
-        sync.pollNow {
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) render()
+    override fun onGatedContentVisible() {
+        if (isParentPhone) {
+            renderParent()
+            sync.pollNow {
+                runOnUiThread { if (!isFinishing && !isDestroyed) renderParent() }
             }
+        } else {
+            renderLocal()
         }
     }
 
-    private fun render() {
+    // ---------- on the managed phone: answers apply here, now ----------
+
+    private fun renderLocal() {
+        column.removeAllViews()
+        column.addView(
+            TextView(this).apply {
+                setText(R.string.inbox_title)
+                styleAs(R.style.TextAppearance_Dementor_Title)
+            },
+        )
+
+        Background.load(
+            this,
+            { coordinator.pending().sortedBy { it.expiresAt } },
+            onResult = { pending ->
+                if (pending.isEmpty()) {
+                    column.addView(bodyText(getString(R.string.inbox_empty)))
+                } else {
+                    addCollapsibleRows(column, pending.map(::localRequestCard))
+                }
+            },
+        )
+    }
+
+    private fun localRequestCard(request: Request): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dimen(R.dimen.space_md), 0, dimen(R.dimen.space_md))
+
+        addView(
+            bodyText(
+                resources.getQuantityString(
+                    R.plurals.inbox_asking_for,
+                    request.amount.inWholeMinutes.toInt(),
+                    request.amount.inWholeMinutes.toInt(),
+                    TargetLabels.describe(this@InboxActivity, request.target),
+                ),
+            ).styleAs(R.style.TextAppearance_Dementor_ListItem),
+        )
+        addView(bodyText(getString(R.string.requests_row_reason, request.reason)))
+        addView(
+            bodyText(
+                getString(
+                    R.string.inbox_expires_at,
+                    formatTime(request.expiresAt),
+                ),
+            ).styleAs(R.style.TextAppearance_Dementor_Caption),
+        )
+
+        addView(
+            twoButtonRow(
+                R.string.inbox_approve,
+                { decideLocal(request.id, approve = true) },
+                R.string.inbox_deny,
+                { decideLocal(request.id, approve = false) },
+            ),
+        )
+    }
+
+    /**
+     * Both answers offer a note. A denial with a reason is a conversation; a bare
+     * "no" is the thing that makes a teenager stop asking and start working around.
+     */
+    private fun decideLocal(id: RequestId, approve: Boolean) {
+        decisionDialog(if (approve) R.string.inbox_approve else R.string.inbox_deny) { text ->
+            if (approve) {
+                coordinator.approve(id, text)
+                // Apply at once so the extra time is usable immediately.
+                AppRegistry.ruleMutationSink.rulesChanged()
+            } else {
+                coordinator.deny(id, text)
+            }
+            renderLocal()
+        }
+    }
+
+    // ---------- on a parent's phone: answers are messages to the child's phone ----------
+
+    private fun renderParent() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.inbox_title)))
 
@@ -112,7 +222,7 @@ class ParentInboxActivity : ParentRoleActivity() {
 
     private fun pendingCard(request: IncomingRequest): LinearLayout = card {
         addView(
-            TextView(this@ParentInboxActivity).apply {
+            TextView(this@InboxActivity).apply {
                 text = resources.getQuantityString(
                     R.plurals.inbox_asking_for,
                     request.minutes,
@@ -134,9 +244,9 @@ class ParentInboxActivity : ParentRoleActivity() {
         addView(
             twoButtonRow(
                 R.string.inbox_approve,
-                { decide(request, RequestState.APPROVED) },
+                { decideParent(request, RequestState.APPROVED) },
                 R.string.inbox_deny,
-                { decide(request, RequestState.DENIED) },
+                { decideParent(request, RequestState.DENIED) },
             ),
         )
     }
@@ -185,12 +295,12 @@ class ParentInboxActivity : ParentRoleActivity() {
         request.label.ifBlank { getString(R.string.requests_target_device) }
 
     /**
-     * Both answers offer a note, for the same reason the child's side does: a
-     * denial with a reason is a conversation, a bare no is a wall. The record
-     * itself — settle plus audit — is shared with the dashboard's quick cards,
-     * so the two surfaces can never drift apart in what they record.
+     * Both answers offer a note, for the same reason the managed phone's side
+     * does: a denial with a reason is a conversation, a bare no is a wall. The
+     * record itself — settle plus audit — is shared with the dashboard's quick
+     * cards, so the two surfaces can never drift apart in what they record.
      */
-    private fun decide(request: IncomingRequest, state: RequestState) {
+    private fun decideParent(request: IncomingRequest, state: RequestState) {
         val label = if (state == RequestState.APPROVED) {
             R.string.inbox_approve
         } else {
@@ -210,7 +320,7 @@ class ParentInboxActivity : ParentRoleActivity() {
                 },
                 ok = state == RequestState.APPROVED,
             )
-            render()
+            renderParent()
         }
     }
 
@@ -230,7 +340,7 @@ class ParentInboxActivity : ParentRoleActivity() {
 
         return card {
             addView(
-                TextView(this@ParentInboxActivity).apply {
+                TextView(this@InboxActivity).apply {
                     text = getString(R.string.inbox_recovery_title)
                     styleAs(R.style.TextAppearance_Dementor_Subtitle)
                 },
@@ -241,7 +351,7 @@ class ParentInboxActivity : ParentRoleActivity() {
                     setText(R.string.inbox_recovery_approve)
                     setOnClickListener {
                         pendingRecovery = request
-                        pinVerified.launch(PinActivity.intent(this@ParentInboxActivity))
+                        pinVerified.launch(PinActivity.intent(this@InboxActivity))
                     }
                 },
             )
@@ -253,13 +363,12 @@ class ParentInboxActivity : ParentRoleActivity() {
     private var decisionBanner: Banner? = null
 
     companion object {
-
         /** Enough to see this week's answers without becoming an archive. */
         private const val HISTORY_ROWS = 10
 
         /** When no name was announced, this much of the device id stands in. */
         private const val DEVICE_ID_FALLBACK_LENGTH = 8
 
-        fun intent(context: Context) = Intent(context, ParentInboxActivity::class.java)
+        fun intent(context: Context) = Intent(context, InboxActivity::class.java)
     }
 }

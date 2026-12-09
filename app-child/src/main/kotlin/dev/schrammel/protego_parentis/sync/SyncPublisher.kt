@@ -193,18 +193,22 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     )
 
     /**
-     * Sends bonus time to the child's phone.
+     * Sends bonus time to one child's phone.
      *
-     * Device-wide only, and not an oversight: a parent phone holds no app list, so
-     * offering "20 minutes of Instagram" here would mean asking a parent to pick
-     * from a list of package names.
+     * The grant itself stays device-wide on that phone — a parent phone holds
+     * no app list, so offering "20 minutes of Instagram" here would mean
+     * asking a parent to pick from a list of package names — but it is
+     * addressed: every managed phone hears the family topic, so without
+     * [FIELD_RECIPIENT_DEVICE] each of them would grant it. A null recipient
+     * (no child picked, none known) sends the legacy unaddressed form.
      */
-    fun publishBonus(minutes: Int) = publish(
+    fun publishBonus(minutes: Int, recipient: DeviceId? = null) = publish(
         type = SyncMessageType.BONUS_GRANTED,
-        fields = mapOf(
-            FIELD_MINUTES to minutes.toString(),
-            FIELD_TARGET to SyncTargets.encode(GrantTarget.Device),
-        ),
+        fields = buildMap {
+            put(FIELD_MINUTES, minutes.toString())
+            put(FIELD_TARGET, SyncTargets.encode(GrantTarget.Device))
+            recipient?.let { put(SyncWireFields.FIELD_RECIPIENT_DEVICE, it.value) }
+        },
     )
 
     /**

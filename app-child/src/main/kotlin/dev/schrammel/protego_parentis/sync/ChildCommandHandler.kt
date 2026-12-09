@@ -24,8 +24,10 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_LONGITUDE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_MINUTES
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PACKAGE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PLACE
+import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RADIUS
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RECIPIENT_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 import dev.schrammel.protego_parentis.usage.InstalledApps
@@ -188,6 +190,15 @@ internal class ChildCommandHandler(
      * the feature within a day.
      */
     fun applyBonus(message: SyncMessage): Boolean {
+        // Addressed to one phone in a topic every managed phone hears. A
+        // grant meant for a sibling is not refused as an error and not
+        // applied as a windfall — it simply is not this phone's message.
+        // No recipient field is the legacy form from older builds, which
+        // every phone applied; keeping that behaviour is what lets a new
+        // parent phone still grant time to a phone that has not updated.
+        val recipient = message.field(FIELD_RECIPIENT_DEVICE)
+        if (recipient != null && recipient != LocalDeviceId.current()) return false
+
         val minutes = message.longField(FIELD_MINUTES)?.toInt()?.takeIf { it > 0 } ?: return false
         val target = SyncTargets.decode(message.field(FIELD_TARGET)) ?: return false
 

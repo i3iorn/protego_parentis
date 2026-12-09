@@ -29,6 +29,7 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PLACE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RADIUS
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RECIPIENT_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_REASON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_REQUEST_ID
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_REVOKED_ID
@@ -776,6 +777,61 @@ class SyncReceiverTest {
         assertTrue("the grant, and the notification alongside it, must not throw", granted >= 15)
         Audit.awaitIdle()
         assertTrue(Audit.entries(context).any { it.action == AuditAction.BONUS_GRANTED })
+    }
+
+    @Test
+    fun `bonus time addressed to a sibling phone is not this phone's to grant`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        val applied = deliver(
+            message(
+                parent,
+                SyncMessageType.BONUS_GRANTED,
+                SyncRole.PARENT,
+                fields = mapOf(
+                    FIELD_MINUTES to "15",
+                    FIELD_TARGET to SyncTargets.encode(GrantTarget.Device),
+                    FIELD_RECIPIENT_DEVICE to "some-other-child",
+                ),
+            ),
+            parent,
+        )
+
+        assertFalse(applied)
+        val granted = GrantStore(context).active(Instant.now())
+            .filter { it.target == GrantTarget.Device }
+            .sumOf { it.amount.inWholeMinutes }
+        assertEquals(0, granted)
+    }
+
+    @Test
+    fun `bonus time addressed to this phone is granted`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        val applied = deliver(
+            message(
+                parent,
+                SyncMessageType.BONUS_GRANTED,
+                SyncRole.PARENT,
+                fields = mapOf(
+                    FIELD_MINUTES to "15",
+                    FIELD_TARGET to SyncTargets.encode(GrantTarget.Device),
+                    // setUp pins this phone's id to "receiving-device".
+                    FIELD_RECIPIENT_DEVICE to "receiving-device",
+                ),
+            ),
+            parent,
+        )
+
+        assertTrue(applied)
+        val granted = GrantStore(context).active(Instant.now())
+            .filter { it.target == GrantTarget.Device }
+            .sumOf { it.amount.inWholeMinutes }
+        assertTrue(granted >= 15)
     }
 
     // ---------- applyAppDecision ----------

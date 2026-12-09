@@ -1122,6 +1122,8 @@
     <string name="rules_row_places_alerts_detail">Ett meddelande när telefonen når eller lämnar en sparad plats</string>
     <string name="rules_row_places">Platser</string>
     <string name="rules_row_places_detail">Byt namn på, ändra storlek på, eller ta bort en sparad plats</string>
+    <string name="rules_row_places_both">Platser och ankomster</string>
+    <string name="rules_row_places_both_detail">Sparade platser, och ett meddelande när telefonen når eller lämnar en plats</string>
     <string name="places_alerts_enable">Skicka ankomster och avfärder</string>
     <string name="places_alerts_hint">Skickar platsens namn, aldrig en position. Positioner skickas bara när en förälder frågar, eller vid nödläge.</string>
 

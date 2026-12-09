@@ -270,7 +270,6 @@ class HomeActivity : DementorActivity(), HomeDestinationHandler {
             HomeDestination.APP_CONTROL,
             HomeDestination.WEB_FILTER,
             HomeDestination.PLACES,
-            HomeDestination.ARRIVALS,
             HomeDestination.NIGHTSCOUT,
             HomeDestination.GOAL,
             HomeDestination.BONUS,

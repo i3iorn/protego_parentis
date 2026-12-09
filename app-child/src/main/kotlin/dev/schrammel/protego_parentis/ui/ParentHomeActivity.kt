@@ -288,7 +288,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
 
     override fun open(destination: HomeDestination) {
         when (destination) {
-            HomeDestination.INBOX -> startActivity(ParentInboxActivity.intent(this))
+            HomeDestination.INBOX -> startActivity(InboxActivity.intent(this))
             HomeDestination.CHAT -> startActivity(ChatActivity.intent(this))
             HomeDestination.LOCK_NOW -> confirmLock()
             HomeDestination.LOCATE -> locate()
@@ -301,7 +301,6 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             HomeDestination.APP_CONTROL,
             HomeDestination.WEB_FILTER,
             HomeDestination.PLACES,
-            HomeDestination.ARRIVALS,
             HomeDestination.NIGHTSCOUT,
             HomeDestination.GOAL,
             HomeDestination.BONUS,
