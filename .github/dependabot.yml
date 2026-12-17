@@ -8,6 +8,7 @@ version: 2
 updates:
   - package-ecosystem: gradle
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -23,6 +24,7 @@ updates:
   # commit SHAs (#283): Dependabot updates the SHA and its version comment.
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     groups:
