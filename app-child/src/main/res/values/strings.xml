@@ -341,7 +341,7 @@
     <string name="diagnostics_clear_confirm">This erases everything recorded so far, including the last error below if there is one. It cannot be undone.</string>
     <string name="diagnostics_empty">Nothing recorded yet.</string>
     <string name="diagnostics_crash_header">Last error</string>
-    <string name="diagnostics_crash_body">Enforcement failed to run and is retrying on its own. This is the technical detail behind that — it can mention a rule, category or place name, unlike the log above. Only shown here, and included if you share the log.</string>
+    <string name="diagnostics_crash_body">Enforcement failed to run and is retrying on its own. This is the technical detail behind that — exception class names and app code locations only; messages that could name a rule, category or place are removed before storage. It is encrypted on this phone and never sent; only shown here, and included if you share the log.</string>
 
     <!-- OTA updates. -->
     <string name="update_version">Version %1$s</string>
@@ -1027,6 +1027,8 @@
     <string name="recovery_code_show_once">Write this down and keep it somewhere safe. This is the only time it is shown; it unlocks the rules if the PIN is ever lost.</string>
     <string name="recovery_code_copy">Copy</string>
     <string name="recovery_code_done">Done</string>
+    <string name="recovery_code_new_hint">New recovery code (optional; leave blank to keep the current one)</string>
+    <string name="recovery_code_invalid">Use 16 letters and numbers from the recovery code alphabet.</string>
     <string name="recovery_wrong">That code is not right.</string>
     <plurals name="recovery_locked_out">
         <item quantity="one">Too many wrong codes. Wait %d second.</item>

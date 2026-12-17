@@ -9,6 +9,7 @@ import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.Defaults
 import dev.schrammel.protego_parentis.security.LocalDeviceId
+import dev.schrammel.protego_parentis.security.ParentSession
 import dev.schrammel.protego_parentis.security.PinAttempts
 import dev.schrammel.protego_parentis.security.PinLock
 import dev.schrammel.protego_parentis.sync.core.DeviceId
@@ -80,6 +81,9 @@ internal class PinRecoveryHandler(context: Context) {
             subject = message.sender,
         )
         Diagnostics.record(appContext, DiagnosticEvent.PIN_RECOVERY_RESET)
+        // Close any parent session that somehow survived the reset; the next
+        // gate entry must go through the ordinary new-PIN flow (docs §A step 5).
+        ParentSession.lock()
         store.clearOpenRequest()
         return true
     }
@@ -113,15 +117,17 @@ internal class PinRecoveryHandler(context: Context) {
         return true
     }
 
-    /** The stored request a parent's inbox may be showing, if still fresh. */
-    fun incomingRequest(): PinRecoveryStore.IncomingRequest? {
-        val request = store.incomingRequest() ?: return null
-        if (request.isExpiredAt(Instant.now())) {
-            store.clearIncomingRequest()
-            return null
-        }
-        return request
+    /** Every fresh request a parent's inbox may be showing, newest first. */
+    fun incomingRequests(): List<PinRecoveryStore.IncomingRequest> {
+        val now = Instant.now()
+        val requests = store.incomingRequests()
+        requests.filter { it.isExpiredAt(now) }.forEach { store.clearIncomingRequest(it.childDevice) }
+        return requests.filterNot { it.isExpiredAt(now) }
     }
+
+    /** The newest fresh request, or the one for [childDevice] when given. */
+    fun incomingRequest(childDevice: String? = null): PinRecoveryStore.IncomingRequest? =
+        incomingRequests().firstOrNull { childDevice == null || it.childDevice == childDevice }
 
     /**
      * Publishes this parent's approval. Called only after the approving
@@ -135,7 +141,7 @@ internal class PinRecoveryHandler(context: Context) {
         publish: (nonce: String, targetDevice: String) -> Unit,
     ) {
         publish(request.nonce, request.childDevice)
-        store.clearIncomingRequest()
+        store.clearIncomingRequest(request.childDevice)
     }
 
     private companion object {

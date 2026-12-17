@@ -54,7 +54,6 @@ object CrashRecovery {
     fun install(
         app: Application,
         restartLauncher: () -> RestartLauncher,
-        crashReporter: () -> CrashReporter? = { null },
     ) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
 
@@ -66,12 +65,11 @@ object CrashRecovery {
             runCatching {
                 Log.e(TAG, "Uncaught exception on '${thread.name}'; recovering", throwable)
             }
-            runCatching { Diagnostics.record(app, DiagnosticEvent.APP_CRASHED) }
-            // Recorded before anything is published, so a publish that could
-            // not run — offline, or the process dying first — is retried on
-            // the next start rather than lost with the process.
-            runCatching { CrashCapture.recordUncaught(app, thread.name, throwable) }
-            runCatching { crashReporter()?.report(thread.name, throwable) }
+            runCatching { Diagnostics.record(app, DiagnosticEvent.APP_CRASHED, commit = true) }
+            // Recorded before anything else, so a failure later in this handler
+            // cannot lose it with the process. Crash details never leave the
+            // phone: CrashCapture redacts and seals them.
+            runCatching { CrashCapture(app).recordUncaught(thread.name, throwable) }
 
             if (runCatching { isLooping(app) }.getOrDefault(false)) {
                 previous?.uncaughtException(thread, throwable)
@@ -88,7 +86,7 @@ object CrashRecovery {
         val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val last = prefs.getLong(KEY_LAST_CRASH_AT, 0L)
-        prefs.edit { putLong(KEY_LAST_CRASH_AT, now) }
+        prefs.edit(commit = true) { putLong(KEY_LAST_CRASH_AT, now) }
         return last > 0L && now - last < LOOP_WINDOW_MILLIS
     }
 }

@@ -342,7 +342,7 @@
     <string name="diagnostics_clear_confirm">Detta raderar allt som hittills registrerats, inklusive senaste felet nedan om det finns ett. Det kan inte ångras.</string>
     <string name="diagnostics_empty">Inget registrerat än.</string>
     <string name="diagnostics_crash_header">Senaste felet</string>
-    <string name="diagnostics_crash_body">Regeltillämpningen misslyckades och försöker igen på egen hand. Det här är den tekniska detaljen bakom det — den kan nämna namnet på en regel, kategori eller plats, till skillnad från loggen ovan. Visas bara här, och skickas med om du delar loggen.</string>
+    <string name="diagnostics_crash_body">Regeltillämpningen misslyckades och försöker igen på egen hand. Det här är den tekniska detaljen bakom det — bara undantagsklassnamn och kodplatser i appen; meddelanden som kan nämna en regel, kategori eller plats tas bort innan de sparas. Den är krypterad på den här telefonen och skickas aldrig; visas bara här och följer med om du delar loggen.</string>
 
     <!-- OTA-uppdateringar. -->
     <string name="update_version">Version %1$s</string>
@@ -1016,6 +1016,8 @@
     <string name="recovery_code_show_once">Skriv ner koden och förvara den säkert. Den visas bara den här ena gången; den låser upp reglerna om PIN-koden skulle tappas bort.</string>
     <string name="recovery_code_copy">Kopiera</string>
     <string name="recovery_code_done">Klar</string>
+    <string name="recovery_code_new_hint">Ny återställningskod (valfritt; lämna tomt för att behålla den nuvarande)</string>
+    <string name="recovery_code_invalid">Använd 16 bokstäver och siffror från återställningskodens alfabet.</string>
     <string name="recovery_wrong">Koden stämmer inte.</string>
     <plurals name="recovery_locked_out">
         <item quantity="one">För många felaktiga koder. Vänta %d sekund.</item>

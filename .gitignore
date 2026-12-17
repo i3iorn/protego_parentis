@@ -39,7 +39,7 @@ captures/
 .DS_Store
 Thumbs.db
 
-# Python bytecode from running tools/crash_cli.py
+# Python bytecode from running tools/*.py
 tools/__pycache__/
 
 # Claude Code agent worktrees — transient checkouts for background subagents,

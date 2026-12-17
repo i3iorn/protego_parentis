@@ -53,7 +53,6 @@ class TestApplication : Application() {
         CrashRecovery.install(
             this,
             { AppRegistry.restartLauncher },
-            { AppRegistry.crashReportPublisher },
         )
         AppRegistry.install(this)
         RealtimeConnectivityWatcher.install(this)

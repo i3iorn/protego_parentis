@@ -138,4 +138,19 @@ object Defaults {
      * full attendance. The cap, not the roster size, is the rule.
      */
     const val PIN_RECOVERY_QUORUM_MAX = 2
+
+    /**
+     * Break-glass recovery code shape (docs/PIN-RECOVERY.md, mechanism B):
+     * 16 Crockford base-32 characters, shown grouped 4-4-4-4.
+     */
+    const val RECOVERY_CODE_LENGTH = 16
+    const val RECOVERY_CODE_GROUP = 4
+
+    /**
+     * Recovery-code lockout curve: three free failures, then 15 minutes
+     * doubling to a 24-hour ceiling. Separate from the PIN's curve.
+     */
+    const val RECOVERY_BACKOFF_FREE_ATTEMPTS = 3
+    const val RECOVERY_BACKOFF_BASE_MINUTES = 15L
+    const val RECOVERY_BACKOFF_MAX_MINUTES = 24L * 60
 }

@@ -193,7 +193,7 @@ class InboxActivity : ParentGatedActivity() {
 
         decisionBanner?.let { column.addView(infoBanner(it.text, it.ok)) }
 
-        pinRecoveryCard()?.let { column.addView(it) }
+        pinRecoveryCards().forEach { column.addView(it) }
 
         val now = Instant.now()
         val all = inbox.all(now)
@@ -332,8 +332,10 @@ class InboxActivity : ParentGatedActivity() {
      * hands over control of a gate, and the cost of tapping it must be the
      * same secret that guards everything else.
      */
-    private fun pinRecoveryCard(): LinearLayout? {
-        val request = pinRecovery.incomingRequest() ?: return null
+    private fun pinRecoveryCards(): List<LinearLayout> =
+        pinRecovery.incomingRequests().map(::pinRecoveryCard)
+
+    private fun pinRecoveryCard(request: PinRecoveryStore.IncomingRequest): LinearLayout {
         val name = request.childName.ifBlank {
             request.childDevice.take(DEVICE_ID_FALLBACK_LENGTH)
         }

@@ -1,7 +1,7 @@
 package dev.schrammel.protego_parentis.security
 
+import dev.schrammel.protego_parentis.model.Defaults
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -20,13 +20,13 @@ import kotlin.time.Duration.Companion.minutes
 internal object RecoveryBackoff {
 
     /** Failures allowed before any delay is imposed. */
-    const val FREE_ATTEMPTS = 3
+    const val FREE_ATTEMPTS = Defaults.RECOVERY_BACKOFF_FREE_ATTEMPTS
 
     private val curve = DoublingBackoff(
         freeAttempts = FREE_ATTEMPTS,
-        firstLockout = 15.minutes,
+        firstLockout = Defaults.RECOVERY_BACKOFF_BASE_MINUTES.minutes,
         // A full day between guesses makes a brute-force run years long.
-        maxLockout = 24.hours,
+        maxLockout = Defaults.RECOVERY_BACKOFF_MAX_MINUTES.minutes,
         maxDoublings = 30,
     )
 

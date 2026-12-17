@@ -152,7 +152,7 @@ class EnforcementService : Service() {
                 // on, which a device owner can switch off — see CrashCapture's
                 // own doc comment. This is the only other place the actual
                 // exception survives.
-                CrashCapture.recordEvaluationFailure(this@EnforcementService, e)
+                CrashCapture(this@EnforcementService).recordEvaluationFailure(e)
                 RETRY_INTERVAL_MILLIS
             }
             handler.postDelayed(this, nextIn)

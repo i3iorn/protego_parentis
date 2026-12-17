@@ -389,8 +389,12 @@ possible about them.
 - **The child can read all of it.** "What leaves this phone" and the log itself
   are reachable from the home screen without the parent PIN. A privacy page the
   monitored person cannot open is marketing, not transparency.
-- **No analytics, no crash reporting, no third-party SDKs.** The only network
-  destination is the family's own topic.
+- **No analytics, no crash reporting, no third-party SDKs.** Crash details stay
+  on the phone: stack traces are redacted to exception class names and code
+  locations before storage, sealed with the Android Keystore, and never sent.
+  The only network destination for family data is the family's own topic; the
+  update check contacts GitHub, and a Nightscout server is read only when a
+  parent enables glucose rules.
 
 Known gap: clearing the app's data from Settings resets the PIN and the rules.
 Closing that requires device owner plus `DISALLOW_APPS_CONTROL`, which is part of

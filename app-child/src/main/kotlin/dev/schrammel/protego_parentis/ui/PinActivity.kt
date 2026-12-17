@@ -94,6 +94,10 @@ class PinActivity : DementorActivity() {
     /** True when this visit began with a PIN already set — i.e. a rotation, not a first set. */
     private var replacingExistingPin = false
 
+    /** Optional replacement break-glass code entered during a PIN change. */
+    private var recoveryInput: EditText? = null
+    private var chosenRecovery: String? = null
+
     /** Whether the family relay is configured, which decides if parents can be asked. */
     private val syncUsable: Boolean by lazy { SyncConfigStore(this).load().isUsable }
 
@@ -238,6 +242,18 @@ class PinActivity : DementorActivity() {
             }
             addView(warning)
             addView(input)
+            recoveryInput = EditText(this@PinActivity).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+                // Set after setSingleLine so the masking is not replaced by it.
+                transformationMethod = PasswordTransformationMethod.getInstance()
+                hint = getString(R.string.recovery_code_new_hint)
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+                    .apply { topMargin = dimen(R.dimen.space_sm) }
+            }
+            addView(recoveryInput)
             addView(
                 Button(context).apply {
                     setText(R.string.pin_continue)
@@ -324,6 +340,15 @@ class PinActivity : DementorActivity() {
 
         warning.visibility =
             if (onManagedPhone && step == Step.CHOOSE_NEW) View.VISIBLE else View.GONE
+
+        // Changing the recovery code is optional and only offered while a PIN
+        // change has already verified the current PIN and a code exists.
+        recoveryInput?.visibility =
+            if (replacingExistingPin && recoveryCode.isSet && step == Step.CHOOSE_NEW) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
     }
 
     private fun onSubmit() {
@@ -499,6 +524,21 @@ class PinActivity : DementorActivity() {
             return
         }
         chosen = entered
+        if (replacingExistingPin && recoveryCode.isSet) {
+            val enteredRecovery = recoveryInput?.text?.toString().orEmpty().trim()
+            if (enteredRecovery.isNotEmpty()) {
+                val normalised = RecoveryCode.normalize(enteredRecovery)
+                if (normalised == null) {
+                    toast(getString(R.string.recovery_code_invalid))
+                    return
+                }
+                chosenRecovery = normalised
+            } else {
+                chosenRecovery = null
+            }
+        } else {
+            chosenRecovery = null
+        }
         step = Step.CONFIRM_NEW
         updatePrompt()
     }
@@ -512,29 +552,28 @@ class PinActivity : DementorActivity() {
             toast(getString(R.string.pin_mismatch))
             return
         }
-        // Off the UI thread for the same reason verify() is — PinLock.set
-        // hashes through the same PBKDF2 cost and commits synchronously.
+        // Off the UI thread for the same reason verify() is — PinLock and
+        // RecoveryCode hash through PBKDF2 and commit synchronously.
         verifying = true
-        // Only now is any previous PIN replaced.
+        val generateRecovery = !replacingExistingPin || !recoveryCode.isSet
+        val replacement = if (replacingExistingPin && recoveryCode.isSet) {
+            chosenRecovery
+        } else {
+            null
+        }
+        // Only now is any previous PIN replaced — together with a new recovery
+        // code when one is generated or supplied, in one preferences edit.
         Background.load(
             this,
-            {
-                verifier.setNewPin(entered)
-                // First set: the break-glass code comes into existence here.
-                // Rotation through a verified change: a fresh code replaces
-                // the old one, so a code an estranged co-parent may have
-                // written down dies with the PIN that authorised the change.
-                // Either way the new code exists in plain text for exactly
-                // one dialog, below — [RecoveryCode.rotate] hands it back
-                // here and nothing on the phone can produce it again.
-                recoveryCode.rotate()
-            },
+            { verifier.setNewPin(entered, generateRecovery, replacement) },
             onResult = { shown ->
                 verifying = false
-                if (replacingExistingPin) {
+                if (replacingExistingPin && shown != null) {
                     Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_CHANGED)
                 }
-                showRecoveryCodeDialog(shown)
+                // A freshly generated or replacement code is shown exactly once.
+                // An ordinary PIN change keeps the existing code and shows nothing.
+                if (shown != null) showRecoveryCodeDialog(shown) else succeed()
             },
             onError = {
                 verifying = false

@@ -236,13 +236,14 @@ object Diagnostics {
         event: DiagnosticEvent,
         counts: Map<String, Long> = emptyMap(),
         at: Instant = Instant.now(),
+        commit: Boolean = false,
     ) {
         val prefs = prefs(context)
         synchronized(lock) {
             val entries = (load(prefs) + DiagnosticEntry(at, event, counts))
                 .takeLast(DiagnosticLogFormat.MAX_ENTRIES)
             val encoded = DiagnosticLogFormat.encodeAll(entries)
-            prefs.edit { putString(KEY_LOG, encoded) }
+            prefs.edit(commit = commit) { putString(KEY_LOG, encoded) }
             cached = encoded to entries
         }
     }

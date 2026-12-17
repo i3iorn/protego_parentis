@@ -6,10 +6,12 @@ import dev.schrammel.protego_parentis.diagnostics.DiagnosticEvent
 import dev.schrammel.protego_parentis.diagnostics.Diagnostics
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.security.PinLock
+import dev.schrammel.protego_parentis.security.RecoveryCode
 import dev.schrammel.protego_parentis.sync.ReplicatedStateStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,5 +126,20 @@ class PinVerifierTest {
 
         val log = Diagnostics.asText(context, header = "", empty = "")
         assertTrue(log.contains(DiagnosticEvent.PIN_CHANGED.name))
+    }
+
+    @Test
+    fun `a pin change keeps the existing recovery code unless a replacement is supplied`() {
+        val verifier = verifier()
+        val firstCode = verifier.setNewPin("246810", generateRecovery = true)!!
+
+        val changed = verifier.setNewPin("135790")
+
+        assertNull(changed)
+        assertTrue(verifier().verify("135790"))
+        assertTrue(
+            "the old break-glass code remains valid across an ordinary PIN change",
+            RecoveryCode(context).verify(firstCode),
+        )
     }
 }

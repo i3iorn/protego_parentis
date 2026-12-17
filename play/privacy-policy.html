@@ -74,6 +74,10 @@ Nothing in this app sends anything to the developer, at any time, for any reason
 </ul>
 <p>All of this is worked out on the device and stored on the device. It is
 readable by the person using that phone, in the app, at any time.</p>
+<p>Crash details also stay on that phone: stack traces are reduced to exception
+class names and app code locations (messages and arguments are dropped), sealed
+with the Android Keystore, and never sent to us, a relay or a parent phone. The
+app has no crash-reporting service.</p>
 
 <h2>What is never collected</h2>
 <p>The app does not read, store or transmit: messages, photos, keystrokes, screen

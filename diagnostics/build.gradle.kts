@@ -48,6 +48,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation(project(":security"))
     implementation(libs.androidx.core.ktx)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

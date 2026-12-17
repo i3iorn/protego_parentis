@@ -1,6 +1,9 @@
 package dev.schrammel.protego_parentis.security
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import dev.schrammel.protego_parentis.model.Defaults
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -28,6 +31,8 @@ import javax.crypto.spec.PBEKeySpec
 class RecoveryCode(context: Context) {
 
     private val stored = SaltedHashStore(context, FILE_NAME, KEY_SALT, KEY_HASH)
+    private val prefs = context.applicationContext
+        .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
     val isSet: Boolean get() = stored.isSet
 
@@ -38,7 +43,31 @@ class RecoveryCode(context: Context) {
      */
     fun rotate(): String {
         val code = generate()
-        set(code)
+        val material = material(code)
+        prefs.edit(commit = true) {
+            stored.stageWrite(this, material.first, material.second)
+        }
+        return display(code)
+    }
+
+    /**
+     * Stages a freshly generated code into [editor] and returns its display
+     * form. Used with [PinLock.stageSet] when the first PIN and recovery code
+     * have to be committed together.
+     */
+    internal fun stageGenerate(editor: SharedPreferences.Editor): String {
+        val code = generate()
+        val material = material(code)
+        stored.stageWrite(editor, material.first, material.second)
+        return display(code)
+    }
+
+    /** Stages a caller-supplied replacement code (reading dashes/case forgiven). */
+    internal fun stageReplace(editor: SharedPreferences.Editor, entered: String): String {
+        val code = normalize(entered)
+            ?: throw IllegalArgumentException("recovery code must be ${Defaults.RECOVERY_CODE_LENGTH} valid characters")
+        val material = material(code)
+        stored.stageWrite(editor, material.first, material.second)
         return display(code)
     }
 
@@ -50,20 +79,17 @@ class RecoveryCode(context: Context) {
         return MessageDigest.isEqual(of(code, salt), expected)
     }
 
-    private fun set(code: String) {
-        require(code.length == CODE_LENGTH) { "recovery code must be $CODE_LENGTH characters" }
-        require(code.all { it in ALPHABET }) { "recovery code is outside its alphabet" }
+    /** Salt and PBKDF2 hash for an already-validated, normalised code. */
+    private fun material(code: String): Pair<ByteArray, ByteArray> {
+        val canonical = normalize(code) ?: error("recovery code is malformed")
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
-        stored.write(salt, of(code, salt))
+        return salt to of(canonical, salt)
     }
 
     private fun of(code: String, salt: ByteArray): ByteArray {
         // Normalised before hashing: grouping dashes and case differences are
         // reading artifacts, not secrets. Lowercase, then the separators drop.
-        val normalised = code
-            .lowercase()
-            .replace("-", "")
-            .replace(" ", "")
+        val normalised = normalize(code) ?: error("recovery code is malformed")
         val spec = PBEKeySpec(
             normalised.toCharArray(),
             salt,
@@ -73,30 +99,42 @@ class RecoveryCode(context: Context) {
         return SecretKeyFactory.getInstance(ALGORITHM).generateSecret(spec).encoded
     }
 
-    private companion object {
-        const val FILE_NAME = "security"
-        const val KEY_SALT = "recovery_salt"
-        const val KEY_HASH = "recovery_hash"
-
-        const val ALGORITHM = "PBKDF2WithHmacSHA256"
+    companion object {
         const val ITERATIONS = 500_000
-        const val KEY_BITS = 256
-        const val SALT_BYTES = 16
+        private const val FILE_NAME = CREDENTIALS_PREFS_FILE
+        private const val KEY_SALT = "recovery_salt"
+        private const val KEY_HASH = "recovery_hash"
+
+        private const val ALGORITHM = "PBKDF2WithHmacSHA256"
+        private const val KEY_BITS = 256
+        private const val SALT_BYTES = 16
 
         /**
          * Crockford base-32: no I, L, O or U, so a code read aloud or copied by
          * hand survives the classic mishearings. Grouped fours are for reading;
-         * [verify] strips them.
+         * [normalize] strips them and upper-cases the rest.
          */
-        const val CODE_LENGTH = 16
-        const val GROUP_LENGTH = 4
-        const val GROUP_SEPARATOR = "-"
-        const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+        private const val GROUP_SEPARATOR = "-"
+        private const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+        /**
+         * Canonical uppercase code without grouping separators, or null if it is
+         * the wrong length or contains a character outside the alphabet.
+         */
+        fun normalize(entered: String): String? {
+            val flat = entered.trim().lowercase()
+                .replace(GROUP_SEPARATOR, "")
+                .replace(" ", "")
+                .uppercase()
+            if (flat.length != Defaults.RECOVERY_CODE_LENGTH) return null
+            if (!flat.all { it in ALPHABET }) return null
+            return flat
+        }
 
         fun generate(): String {
             val random = SecureRandom()
             return buildString {
-                repeat(CODE_LENGTH) { index ->
+                repeat(Defaults.RECOVERY_CODE_LENGTH) { index ->
                     append(ALPHABET[random.nextInt(ALPHABET.length)])
                 }
             }
@@ -104,7 +142,7 @@ class RecoveryCode(context: Context) {
 
         /** 4-4-4-4, the form shown to the parent exactly once. */
         fun display(code: String): String = code
-            .chunked(GROUP_LENGTH)
+            .chunked(Defaults.RECOVERY_CODE_GROUP)
             .joinToString(GROUP_SEPARATOR)
     }
 }

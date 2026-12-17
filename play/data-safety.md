@@ -151,8 +151,15 @@ none is accessible to the app:
 Name · Email address · Phone number · Address · Financial info · Photos ·
 Videos · Audio · Files and docs · Calendar · Contacts · Call logs · SMS ·
 Search history · Installed app *inventory sent off the device* (the list is read
-on the device and never transmitted) · Crash logs · Diagnostics · Advertising ID ·
+on the device and never transmitted) · Crash logs (stored only on the phone:
+redacted and encrypted, never transmitted) · Diagnostics · Advertising ID ·
 Purchase history.
+
+Crash details never leave the phone. An uncaught exception is reduced to
+exception class names and app code locations (exception messages, arguments and
+suppressed details are dropped), sealed with the Android Keystore and kept in the
+app's private preferences only. The app has no crash-reporting endpoint or
+diagnostics topic.
 
 The app's own diagnostic log (`Diagnostics`) never leaves the phone unless the
 user chooses to share it themselves through the Android share sheet, so it is not

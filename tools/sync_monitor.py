@@ -16,7 +16,7 @@ time and size, and nothing decrypted. With a passphrase it shows message
 type and sender name; field *values* stay hidden unless --show-fields is
 given, and coordinates (lat/lon) stay hidden unless --show-coordinates is
 given too. Secrets come from --*-file or the environment, never required
-flags (see tools/crash_cli.py for the same rule).
+flags.
 
 Signatures are NOT verified here — the split at the NUL separator is only
 used to reach the readable body. Phones verify ECDSA signatures against the
@@ -53,7 +53,7 @@ RETRY_DELAY_SECONDS = 5
 def authorization(user, password):
     """The Authorization header, or None for anonymous access.
 
-    Same mapping as crash_cli.py: tk_ tokens are bearer, else Basic. With
+    Same mapping: tk_ tokens are bearer, else Basic. With
     no credentials at all (the public ntfy.sh default) no header is sent.
     """
     if not password:

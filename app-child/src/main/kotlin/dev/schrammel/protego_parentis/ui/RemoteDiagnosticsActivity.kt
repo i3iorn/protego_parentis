@@ -21,9 +21,8 @@ import dev.schrammel.protego_parentis.sync.core.DeviceId
  * and caches a remote app list.
  *
  * Deliberately does not show [dev.schrammel.protego_parentis.diagnostics.CrashCapture]'s
- * raw stack trace: that one can name a rule, a category or a place, and
- * carrying it off the phone at all is a separate, more sensitive decision
- * this screen does not make on its own — see
+ * crash detail: it stays local, redacted and encrypted on the managed phone,
+ * and is not part of the content-free log <code>Diagnostics</code> sends — see
  * [dev.schrammel.protego_parentis.sync.core.SyncMessageType.DIAGNOSTICS_REPORT]'s
  * own doc comment.
  */
