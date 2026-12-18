@@ -5,6 +5,7 @@ import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.Condition
 import dev.schrammel.protego_parentis.model.GrantTarget
+import dev.schrammel.protego_parentis.model.PackageName
 import dev.schrammel.protego_parentis.model.RequestState
 import dev.schrammel.protego_parentis.model.RuleEffect
 import dev.schrammel.protego_parentis.model.RuleTarget
@@ -12,6 +13,7 @@ import dev.schrammel.protego_parentis.rules.ContextRuleCodec
 import dev.schrammel.protego_parentis.rules.ContextRuleStore
 import dev.schrammel.protego_parentis.rules.GrantStore
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
+import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.rules.snapshot
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.LocalDeviceId
@@ -57,6 +59,7 @@ import dev.schrammel.protego_parentis.sync.core.Vouch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -856,6 +859,98 @@ class SyncReceiverTest {
         assertTrue("com.example.new" in LocalPolicyStore(context).blockedPackages)
         Audit.awaitIdle()
         assertTrue(Audit.entries(context).any { it.action == AuditAction.APP_BLOCK_CHANGED })
+    }
+
+    // ---------- applyAppDecision unblock ----------
+
+    @Test
+    fun `a parent's decision on a new app is applied and records a ContextRule block`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        // First, verify the app is not blocked
+        val before = LocalPolicyStore(context).blockedPackages
+        assertFalse("com.example.new" in before)
+
+        // Deliver APP_DECIDED with BLOCKED=true
+        val applied = deliver(
+            message(
+                parent,
+                SyncMessageType.APP_DECIDED,
+                SyncRole.PARENT,
+                fields = mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to "true"),
+            ),
+            parent,
+        )
+
+        assertTrue(applied)
+        // Verify the block is recorded in LocalPolicyStore
+        assertTrue("com.example.new" in LocalPolicyStore(context).blockedPackages)
+
+        // Verify the ContextRule exists in ContextRuleStore
+        val rule = ContextRuleStore(context).rules.firstOrNull { it.id == MigratedRuleIds.appBlock(PackageName("com.example.new")) }
+        assertNotNull(rule)
+        val r = rule!!
+        assertEquals("Apps", r.name)
+        assertEquals(true, r.enabled)
+        assertEquals(Condition.Always, r.condition)
+        assertEquals(RuleEffect.Block(hidden = false), r.effect)
+        val target = r.target
+        if (target is RuleTarget.Apps) {
+            assertEquals(setOf(PackageName("com.example.new")), target.packages)
+        } else {
+            throw AssertionError("expected Apps target")
+        }
+
+        // Audit verification
+        Audit.awaitIdle()
+        assertTrue(Audit.entries(context).any { it.action == AuditAction.APP_BLOCK_CHANGED })
+    }
+
+    // ---------- applyAppDecision unblock ----------
+
+    @Test
+    fun `a parent's unblock decision deletes the ContextRule block`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        // First, block the app
+        val appliedBlock = deliver(
+            message(
+                parent,
+                SyncMessageType.APP_DECIDED,
+                SyncRole.PARENT,
+                fields = mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to "true"),
+            ),
+            parent,
+        )
+        assertTrue(appliedBlock)
+        assertTrue("com.example.new" in LocalPolicyStore(context).blockedPackages)
+
+        // Verify the ContextRule exists
+        val blockRule = ContextRuleStore(context).rules.firstOrNull { it.id == MigratedRuleIds.appBlock(PackageName("com.example.new")) }
+        assertNotNull(blockRule)
+
+        // Now unblock (blocked=false)
+        val unblockApplied = deliver(
+            message(
+                parent,
+                SyncMessageType.APP_DECIDED,
+                SyncRole.PARENT,
+                fields = mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to "false"),
+            ),
+            parent,
+        )
+        assertTrue(unblockApplied)
+
+        // Verify the block is removed
+        assertFalse("com.example.new" in LocalPolicyStore(context).blockedPackages)
+
+        // Verify the ContextRule is gone
+        val rule = ContextRuleStore(context).rules.firstOrNull { it.id == MigratedRuleIds.appBlock(PackageName("com.example.new")) }
+        assertNull(rule)
     }
 
     // ---------- onStateChanged: a remote policy write ----------

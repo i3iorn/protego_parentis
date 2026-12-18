@@ -11,10 +11,15 @@ import dev.schrammel.protego_parentis.enforcement.EnforcementService
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
+import dev.schrammel.protego_parentis.model.Condition
+import dev.schrammel.protego_parentis.model.ContextRule
 import dev.schrammel.protego_parentis.model.PackageName
 import dev.schrammel.protego_parentis.model.Place
 import dev.schrammel.protego_parentis.model.PlaceId
+import dev.schrammel.protego_parentis.model.RuleEffect
+import dev.schrammel.protego_parentis.model.RuleTarget
 import dev.schrammel.protego_parentis.rules.Feature
+import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.rules.PolicySnapshot
 import dev.schrammel.protego_parentis.rules.TargetLabels
 import dev.schrammel.protego_parentis.rules.applySnapshot
@@ -166,6 +171,23 @@ internal class ChildCommandHandler(
 
         val label = InstalledApps(appContext).labelFor(PackageName(packageName))
         AppRegistry.childStores.policy.setBlocked(packageName, blocked)
+        // Also write the same ContextRule that AppControlActivity.decide writes, so
+        // PolicyEngine enforces the block via ContextRules (not legacy sets).
+        val blockId = MigratedRuleIds.appBlock(PackageName(packageName))
+        val rule = if (blocked) {
+            ContextRule(
+                id = blockId,
+                name = appContext.getString(dev.schrammel.protego_parentis.R.string.apps_title),
+                enabled = true,
+                condition = Condition.Always,
+                effect = RuleEffect.Block(hidden = false),
+                target = RuleTarget.Apps(setOf(PackageName(packageName))),
+            )
+        } else {
+            null
+        }
+        if (rule != null) AppRegistry.childStores.contextRules.upsert(rule)
+        else AppRegistry.childStores.contextRules.delete(blockId)
         AppRegistry.childStores.appReview.markReviewed(packageName)
         Audit.record(
             context = appContext,
@@ -174,10 +196,6 @@ internal class ChildCommandHandler(
             subject = label,
             after = Audit.flag(blocked),
         )
-        // setBlocked is a LocalPolicyStore write, which kicks enforcement itself.
-        // The app sat in "new arrivals" waiting on this; without a notification
-        // the only way to learn it was reviewed is to notice it now works (or
-        // does not) and go looking for why.
         notifier.notifyAppDecided(label, blocked)
         return true
     }
