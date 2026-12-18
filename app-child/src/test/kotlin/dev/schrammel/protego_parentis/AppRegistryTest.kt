@@ -1,5 +1,6 @@
 package dev.schrammel.protego_parentis
 
+import dev.schrammel.protego_parentis.enforcement.BlockingVpnService
 import dev.schrammel.protego_parentis.enforcement.EnforcementService
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -27,5 +28,15 @@ class AppRegistryTest {
 
         val started = shadowOf(context).nextStartedService
         assertEquals(EnforcementService::class.java.name, started?.component?.className)
+    }
+
+    @Test
+    fun `blockingVpnRestarter restarts BlockingVpnService`() {
+        AppRegistry.install(context)
+
+        AppRegistry.blockingVpnRestarter.restart()
+
+        val started = shadowOf(context).nextStartedService
+        assertEquals(BlockingVpnService::class.java.name, started?.component?.className)
     }
 }

@@ -222,9 +222,10 @@
         <!--
           The black-hole tunnel for apps with no internet (WF-4).
 
-          BIND_VPN_SERVICE is enforced by the system, so only Android can start it.
-          The device owner names this package as the always-on VPN, which is also
-          what grants the consent — nothing is ever tapped on the child's phone.
+          BIND_VPN_SERVICE is enforced by the system, so only Android and this
+          app itself (same UID) can start it. The device owner names this package
+          as the always-on VPN, which is also what grants the consent — nothing
+          is ever tapped on the child's phone.
         -->
         <service
             android:name=".enforcement.BlockingVpnService"

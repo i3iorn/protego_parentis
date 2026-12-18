@@ -144,6 +144,7 @@ class EnforcementCoordinatorTest {
         }
         override fun currentAlwaysOnVpn(): String? = null
         override fun setAlwaysOnVpn(packageName: String?): Boolean = true
+        override fun restartBlockingVpn(): Boolean = true
         override fun currentSupportMessages(): SupportMessages = supportMessages
         override fun setSupportMessages(messages: SupportMessages) {
             supportMessages = messages

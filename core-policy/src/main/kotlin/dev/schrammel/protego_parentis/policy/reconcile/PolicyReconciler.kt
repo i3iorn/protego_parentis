@@ -32,6 +32,21 @@ class PolicyReconciler(
     private var managedLast: Map<PackageName, Map<String, RestrictionValue>> = emptyMap()
 
     /**
+     * The network-blocked set the tunnel was last reconciled against, or null
+     * on the first pass of this reconciler.
+     *
+     * The tunnel fixes its captured app list when it is established, so a set
+     * that moved under it must trigger a rebuild — otherwise the newly blocked
+     * app keeps internet access (and a removed one stays cut off) until the
+     * tunnel happens to be recreated. Null on a fresh reconciler because a
+     * process restart also restarts the tunnel: the system starts the
+     * always-on service afresh and it reads the current policy itself.
+     * Treating "unknown" as a diff would make every screen's own reconciler
+     * rebuild an unchanged tunnel.
+     */
+    private var networkBlockedLast: Set<PackageName>? = null
+
+    /**
      * Forgets what was pushed, so the next pass pushes it again.
      *
      * Called when a package is installed or replaced: a browser that has just been
@@ -151,13 +166,33 @@ class PolicyReconciler(
         val wantsVpn = enforcement.networkBlocked.isNotEmpty()
         val desiredVpn = if (wantsVpn) selfPackage.value else null
         var vpnChanged = false
-        if (port.currentAlwaysOnVpn() != desiredVpn) {
+        val currentVpn = port.currentAlwaysOnVpn()
+        if (currentVpn != desiredVpn) {
             if (port.setAlwaysOnVpn(desiredVpn)) {
                 vpnChanged = true
             } else {
                 violations += "could not set the always-on VPN to $desiredVpn"
             }
         }
+
+        // Android fixes the tunnel's captured app list when it is established
+        // and offers no way to change it in place: a set that moved under a
+        // running tunnel leaves the newly blocked app with internet access (and
+        // a removed one cut off) until the service rebuilds. Only a tunnel that
+        // was already in place needs rebuilding — a fresh always-on setting
+        // starts the service with the current list. The first pass of a
+        // reconciler skips too: see [networkBlockedLast].
+        val lastBlocked = networkBlockedLast
+        if (wantsVpn && currentVpn == desiredVpn && lastBlocked != null &&
+            lastBlocked != enforcement.networkBlocked
+        ) {
+            if (port.restartBlockingVpn()) {
+                vpnChanged = true
+            } else {
+                violations += "could not restart the app-blocking VPN"
+            }
+        }
+        networkBlockedLast = enforcement.networkBlocked
 
         // --- self-protection ---
         // Tied to the same switch: if the device is not locked down, the app must

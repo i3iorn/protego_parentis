@@ -1,5 +1,6 @@
 package dev.schrammel.protego_parentis.enforcement
 
+import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
@@ -30,6 +31,10 @@ class BlockingVpnService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The system starts this at boot and after process death, and the
+        // reconciler starts it again whenever the blocked app list changes —
+        // establish() closes the old tunnel and re-reads the policy every time,
+        // which is what makes a changed list take effect.
         establish()
         // Sticky so the system brings the block back after reclaiming the process.
         // The always-on setting does this too; both is not too many for a
@@ -108,12 +113,27 @@ class BlockingVpnService : VpnService() {
         tunnel = null
     }
 
-    private companion object {
-        const val TAG = "DementorVpn"
+    companion object {
+        private const val TAG = "DementorVpn"
 
         /** RFC 5737 documentation range: routable nowhere, by design. */
-        const val ADDRESS = "192.0.2.1"
-        const val PREFIX_LENGTH = 32
-        const val ANY_ADDRESS = "0.0.0.0"
+        private const val ADDRESS = "192.0.2.1"
+        private const val PREFIX_LENGTH = 32
+        private const val ANY_ADDRESS = "0.0.0.0"
+
+        /**
+         * Rebuilds the tunnel from the current policy.
+         *
+         * Starting the service again delivers another `onStartCommand`, whose
+         * [establish] tears the old tunnel down and re-reads the blocked app
+         * list — the only way a `VpnService`'s captured app list can change.
+         */
+        fun restart(context: Context): Boolean = runCatching {
+            context.startService(Intent(context, BlockingVpnService::class.java))
+            true
+        }.getOrElse { error ->
+            Log.w(TAG, "Could not restart the tunnel service", error)
+            false
+        }
     }
 }
