@@ -39,7 +39,7 @@ class DeviceOwnerActivityTest {
         val activity = Robolectric.buildActivity(DeviceOwnerActivity::class.java).setup().get()
 
         assertTrue(findText(activity, activity.getString(R.string.owner_status_no)))
-        assertTrue(findText(activity, "adb shell dpm set-device-owner"))
+        assertTrue(findText(activity, "adb shell dpm set-device-owner dev.schrammel.protego_parentis/.dpc.DementorDeviceAdminReceiver"))
         assertNotNull(findButton(activity, activity.getString(R.string.owner_recheck)))
         assertNotNull(findButton(activity, activity.getString(R.string.owner_continue)))
         assertFalse(findText(activity, activity.getString(R.string.owner_status_yes)))

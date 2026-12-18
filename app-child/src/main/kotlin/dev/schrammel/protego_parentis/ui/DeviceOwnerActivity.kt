@@ -132,7 +132,7 @@ open class DeviceOwnerActivity : DementorActivity() {
     }
 
     private fun adbCommand(): String =
-        "adb shell dpm set-device-owner $packageName/dpc.DementorDeviceAdminReceiver"
+        "adb shell dpm set-device-owner $packageName/.dpc.DementorDeviceAdminReceiver"
 
     companion object {
         private const val EXTRA_ONBOARDING = "onboarding"
