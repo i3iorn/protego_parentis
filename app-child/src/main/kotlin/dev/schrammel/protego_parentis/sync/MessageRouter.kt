@@ -156,7 +156,7 @@ internal class MessageRouter(
         SyncMessageType.SOS_CLEARED to { m, _, _ -> telemetry.rememberSos(m, raised = false) },
         SyncMessageType.WEB_SUMMARY to { m, _, _ -> telemetry.rememberWebSummary(m) },
         SyncMessageType.CHAT_MESSAGE to { m, _, _ -> chat.rememberChat(m) },
-        SyncMessageType.POLICY_SNAPSHOT to { m, _, _ -> replica.rememberPolicySnapshot(m) },
+        SyncMessageType.POLICY_SNAPSHOT to { m, _, d -> replica.rememberPolicySnapshot(m, d) },
         SyncMessageType.APP_INVENTORY to { m, _, d -> telemetry.rememberAppInventory(m, d) },
         SyncMessageType.DIAGNOSTICS_REPORT to { m, _, d ->
             telemetry.rememberDiagnosticsReport(

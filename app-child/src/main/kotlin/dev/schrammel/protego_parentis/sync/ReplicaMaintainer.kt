@@ -6,6 +6,7 @@ import dev.schrammel.protego_parentis.diagnostics.DiagnosticEvent
 import dev.schrammel.protego_parentis.diagnostics.Diagnostics
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
 import dev.schrammel.protego_parentis.rules.PolicySnapshot
+import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_BUCKETS
@@ -252,9 +253,20 @@ internal class ReplicaMaintainer(
      * through updating still converges: the older phone speaks whole snapshots,
      * this one turns each into ops, and every newer device in the family sees
      * the rules arrive the way it expects.
+     *
+     * The snapshot is written under policy/<senderId>, never under
+     * policy/<roster.child()>, so it can only ever be written to the
+     * sender's own subtree. Only a rostered CHILD may send one.
      */
-    fun rememberPolicySnapshot(message: SyncMessage): Boolean {
+    fun rememberPolicySnapshot(message: SyncMessage, senderId: DeviceId): Boolean {
         val snapshot = PolicySnapshot.decode(message.field(FIELD_POLICY_JSON)) ?: return false
-        return policy.write(snapshot).isNotEmpty()
+        // The write target is the admitted sender's own subtree — never under
+        // policy/<roster.child()>, which on a parent resolves to the first
+        // rostered CHILD. That would let child A rewrite child B's policy and
+        // have it republished as parent-authored state. Accept only when the
+        // sender is an enrolld CHILD.
+        val senderIsChild = RosterStore(appContext).children().any { it.id == senderId }
+        if (!senderIsChild) return false
+        return policy.write(snapshot, senderId).isNotEmpty()
     }
 }

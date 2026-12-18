@@ -15,6 +15,8 @@ import dev.schrammel.protego_parentis.rules.GrantStore
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
 import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.rules.snapshot
+import dev.schrammel.protego_parentis.rules.PolicySnapshot
+import dev.schrammel.protego_parentis.rules.StoredCategory
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.security.PinLock
@@ -191,6 +193,33 @@ class SyncReceiverTest {
         val chunks = MessageFragments.split(message.id, envelope, maxWireChars)
         return order(chunks).map { receiver.receiveEnvelope(key, it) }.any { it }
     }
+
+    private fun blankSnapshotJson(): String = PolicySnapshot(
+        version = 0L,
+        dailyLimitMinutes = 120,
+        categories = listOf(StoredCategory(id = "games", name = "Games", limitMinutes = 60, packages = setOf("com.example.a"))),
+        appLimits = mapOf("com.example.a" to 30),
+        exemptPackages = setOf("com.example.school"),
+        blockedPackages = setOf("com.example.bad"),
+        hiddenPackages = setOf("com.example.hidden"),
+        networkBlockedPackages = setOf("com.example.offline"),
+        installPolicy = "GATED",
+        installWindowUntil = 1_700_000_000_000L,
+        webFilterProfile = "ADULT",
+        webFilterCustomHost = "",
+        webFilterSafeSearch = true,
+        webFilterYoutube = true,
+        webFilterIncognito = false,
+        webFilterBlockedUrls = setOf("example.com"),
+        webFilterAllowedUrls = setOf("homework.example.com"),
+        webFilterSuspendBrowsers = false,
+        webFilterCountVisits = true,
+        goalEnabled = true,
+        goalMaxMinutes = 90,
+        goalPrize = "Extra bonus time",
+        disabledFeatures = setOf("WEB_ACTIVITY"),
+    ).encode()
+
 
     // ---------- the poll cursor ----------
 
@@ -835,6 +864,50 @@ class SyncReceiverTest {
             .filter { it.target == GrantTarget.Device }
             .sumOf { it.amount.inWholeMinutes }
         assertTrue(granted >= 15)
+    }
+
+    // ---------- POLICY_SNAPSHOT ----------
+
+
+
+    @Test
+    fun `a child-signed POLICY_SNAPSHOT is accepted and attributed to its sender`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val childA = keyPair()
+        enroll(childA, SyncRole.CHILD, "Child A's phone")
+
+        val message = SyncMessage(
+            id = "m-policy-snap-A",
+            type = SyncMessageType.POLICY_SNAPSHOT,
+            sender = Fingerprints.of(childA.public.encoded).value,
+            sentAt = now,
+            fields = mapOf(FIELD_POLICY_JSON to blankSnapshotJson()),
+            senderKey = Fingerprints.encodeKey(childA.public.encoded),
+            senderRole = SyncRole.CHILD,
+            senderName = "Child A's phone",
+        )
+        val delivered = deliver(message, childA)
+        assertTrue(delivered)
+    }
+
+    @Test
+    fun `a parent-signed POLICY_SNAPSHOT is refused as not-a-child`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val parentB = keyPair()
+        enroll(parentB, SyncRole.PARENT, "Mum's phone")
+
+        val message = SyncMessage(
+            id = "m-policy-snap-parent",
+            type = SyncMessageType.POLICY_SNAPSHOT,
+            sender = Fingerprints.of(parentB.public.encoded).value,
+            sentAt = now,
+            fields = mapOf(FIELD_POLICY_JSON to blankSnapshotJson()),
+            senderKey = Fingerprints.encodeKey(parentB.public.encoded),
+            senderRole = SyncRole.PARENT,
+            senderName = "Mum's phone",
+        )
+        val delivered = deliver(message, parentB)
+        assertFalse(delivered)
     }
 
     // ---------- applyAppDecision ----------
