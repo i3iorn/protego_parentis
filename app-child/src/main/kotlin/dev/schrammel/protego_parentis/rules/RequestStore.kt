@@ -85,6 +85,7 @@ class RequestStore(context: Context) {
         request.decidedAt?.let { put(KEY_DECIDED_AT, it.toEpochMilli()) }
         request.decidedBy?.let { put(KEY_DECIDED_BY, it) }
         request.decisionNote?.let { put(KEY_NOTE, it) }
+        request.autoApprovedBy?.let { put(KEY_AUTO_APPROVED_BY, it) }
     }
 
     private fun fromJson(json: JSONObject): Request? {
@@ -117,6 +118,7 @@ class RequestStore(context: Context) {
             decidedAt = decidedAt,
             decidedBy = json.optString(KEY_DECIDED_BY).takeIf(String::isNotBlank),
             decisionNote = json.optString(KEY_NOTE).takeIf(String::isNotBlank),
+            autoApprovedBy = json.optString(KEY_AUTO_APPROVED_BY).takeIf(String::isNotBlank),
         )
     }
 
@@ -137,5 +139,6 @@ class RequestStore(context: Context) {
         const val KEY_DECIDED_AT = "decidedAt"
         const val KEY_DECIDED_BY = "decidedBy"
         const val KEY_NOTE = "note"
+        const val KEY_AUTO_APPROVED_BY = "autoApprovedBy"
     }
 }

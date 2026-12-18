@@ -75,8 +75,8 @@ android {
         applicationId = "dev.schrammel.protego_parentis"
         minSdk = 33
         targetSdk = 37
-        versionCode = 108
-        versionName = "1.9.5"
+        versionCode = 109
+        versionName = "1.9.6"
     }
 
     signingConfigs {
