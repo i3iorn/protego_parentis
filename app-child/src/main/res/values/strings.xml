@@ -1428,8 +1428,13 @@
     <string name="perms_owner_header">Blocking, not just measuring</string>
     <string name="perms_owner_done">This phone is managed. Rules are enforced.</string>
     <string name="perms_owner_missing">This phone is not managed. Nothing is blocked.</string>
-    <string name="perms_owner_why">Measuring needs only usage access. Actually stopping an app from opening needs Android to hand this app device-owner control, and Android only does that during setup — on a phone that has just been reset.</string>
-    <string name="perms_owner_steps">1. Back up anything on this phone. It will all be erased.\n2. Factory reset it.\n3. On the very first “Welcome” screen, tap the same spot six times to open the QR scanner.\n4. Scan the setup code from the other phone.\n\nThis cannot be done later without resetting again.</string>
+    <string name="perms_owner_why">Measuring needs only usage access. Stopping an app needs device-owner control, which Android hands out during setup — on a phone that has just been reset, or via adb.</string>
+    <string name="perms_owner_steps">Run: `adb shell dpm set-device-owner dev.schrammel.protego_parentis/.dpc.DementorDeviceAdminReceiver`
+
+On a phone that is not yet managed, open Settings → Apps → [this app] →
+  Permissions → Device admin and enable the admin. Then open the app and
+  complete Family Join. On a managed phone this screen says the phone is
+  already managed and stops.</string>
     <string name="perms_owner_warning">Worth deciding together rather than springing on somebody. Without it the app still measures honestly and reports honestly — it just cannot block.</string>
 
     <string name="join_suggest_passphrase">Suggest a strong one</string>
