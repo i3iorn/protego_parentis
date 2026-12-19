@@ -270,9 +270,19 @@ class RequestCoordinator(
      * Seven policy days back rather than "since Monday": a rolling week cannot be
      * reset by waiting for a boundary, and a child who has learned that Sunday
      * evening is free would have found the one gap worth finding.
+     *
+     * Subtracting a fixed 7*24h would be wrong across DST transitions, so we step
+     * back exactly 7 policy-day boundaries instead.
      */
-    private fun startOfWeek(now: Instant): Instant =
-        startOfToday(now).minusMillis(WEEK_DAYS * MILLIS_PER_DAY)
+    private fun startOfWeek(now: Instant): Instant {
+        var day = PolicyClock.policyDay(now, policyStore.timeZone, policyStore.dayBoundaryHour)
+        var result = PolicyClock.dayStart(day, policyStore.timeZone, policyStore.dayBoundaryHour)
+        repeat(WEEK_DAYS.toInt() - 1) {
+            day = day.minusDays(1L)
+            result = PolicyClock.dayStart(day, policyStore.timeZone, policyStore.dayBoundaryHour)
+        }
+        return result
+    }
 
     private fun endOfToday(now: Instant): Instant {
         val day = PolicyClock.policyDay(now, policyStore.timeZone, policyStore.dayBoundaryHour)
@@ -284,6 +294,5 @@ class RequestCoordinator(
         const val DECIDED_BY_PARENT = "parent"
 
         const val WEEK_DAYS = 7L
-        const val MILLIS_PER_DAY = 24L * 60L * 60L * 1000L
     }
 }

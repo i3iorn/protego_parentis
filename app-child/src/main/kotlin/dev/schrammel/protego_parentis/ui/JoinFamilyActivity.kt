@@ -29,6 +29,7 @@ import dev.schrammel.protego_parentis.sync.RealtimeSyncService
 import dev.schrammel.protego_parentis.sync.SyncConfigStore
 import dev.schrammel.protego_parentis.sync.SyncCoordinator
 import dev.schrammel.protego_parentis.sync.SyncGraph
+import dev.schrammel.protego_parentis.sync.SyncHealthCheck
 import dev.schrammel.protego_parentis.sync.SyncSettings
 import dev.schrammel.protego_parentis.sync.core.Band
 import dev.schrammel.protego_parentis.sync.core.FamilyExport
@@ -466,6 +467,11 @@ class JoinFamilyActivity : ParentGatedActivity() {
                 )
                 return@setOnClickListener
             }
+            val strength = PassphraseStrength.assess(passphrase)
+            if (strength is PassphraseVerdict.Unusable) {
+                input.error = refusalText(strength.why)
+                return@setOnClickListener
+            }
             val settings = config.load()
             val envelope = runCatching {
                 FamilyExports.seal(
@@ -715,6 +721,11 @@ class JoinFamilyActivity : ParentGatedActivity() {
 
         formError.visibility = View.GONE
         sync.join(token, passphrase)
+        // A fresh family gets fresh health counters. Without this the failure
+        // tallies and alert flags left over from the previous family would
+        // carry into the new one, suppressing alerts about a relay that has
+        // been quiet since before the phone was ever a member of it (#404).
+        SyncHealthCheck(this).reset()
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,

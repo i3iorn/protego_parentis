@@ -144,7 +144,7 @@ data class PolicySnapshot(
                 blockedPackages = strings(KEY_BLOCKED),
                 hiddenPackages = strings(KEY_HIDDEN),
                 networkBlockedPackages = strings(KEY_NETWORK_BLOCKED),
-                installPolicy = json.optString(KEY_INSTALL_POLICY).ifBlank { InstallPolicy.NOTIFY.name },
+                installPolicy = json.optString(KEY_INSTALL_POLICY).ifBlank { InstallPolicy.GATED.name },
                 installWindowUntil = json.optLong(KEY_INSTALL_WINDOW, 0L).takeIf { it > 0L },
                 webFilterProfile = json.optString(KEY_WEB_PROFILE).ifBlank { DnsProfile.OFF.name },
                 webFilterCustomHost = json.optString(KEY_WEB_CUSTOM_HOST),
@@ -219,7 +219,7 @@ fun LocalPolicyStore.applySnapshot(snapshot: PolicySnapshot) = atomically {
     hiddenPackages = snapshot.hiddenPackages
     networkBlockedPackages = snapshot.networkBlockedPackages
     installPolicy = runCatching { InstallPolicy.valueOf(snapshot.installPolicy) }
-        .getOrDefault(InstallPolicy.NOTIFY)
+        .getOrDefault(InstallPolicy.GATED)
     installWindowUntil = snapshot.installWindowUntil?.let(Instant::ofEpochMilli)
     // Everything below lives in a separate SharedPreferences file of its own
     // (webFilterStore/goalStore/featureFlags) and so cannot join this single

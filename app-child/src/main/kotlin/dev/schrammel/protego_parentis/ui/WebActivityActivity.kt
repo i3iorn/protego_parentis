@@ -24,8 +24,18 @@ import java.time.Instant
  * reasoning as the shared history: a record only the parent can read is
  * surveillance, and the same record both can read is an account.
  */
-class WebActivityActivity : DementorActivity() {
+class WebActivityActivity : ParentGatedActivity() {
     override val showsBackButton = true
+
+    override val keepsSessionPinned: Boolean = true
+
+    override fun supportsReadOnly() = true
+
+    override fun onGatedContentVisible() = render()
+
+    override fun onGatedContentHidden() {
+        column.removeAllViews()
+    }
 
     private lateinit var store: WebActivityStore
     private lateinit var settings: WebFilterStore

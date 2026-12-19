@@ -64,30 +64,48 @@ object PolicyEngine {
 
         // Contextual rules are settled before budgets, because one of them can
         // replace the device allowance outright.
+        // Two-pass: first determine safetyExempt targets, then recompute
+        // deviceUsage net of those targets so that Condition.AllowanceSpent
+        // and Policy.deviceBudget always agree on the same arithmetic
+        // (net-of-safetyExempt usage), matching the deviceUsed calculation
+        // below.
         val hierarchyForRules = CategoryHierarchy.resolve(policy.categories)
-        val contextOutcome = ContextRules.evaluate(
+        val firstContextOutcome = ContextRules.evaluate(
             rules = policy.contextRules,
             context = context,
             hierarchy = hierarchyForRules,
             installedPackages = installedPackages,
             now = nowZdt,
-            // Net of bonus time, matching what the dedicated device-budget
-            // comparison below treats as "used" — a Condition.AllowanceSpent
-            // rule and Policy.deviceBudget must agree on that arithmetic.
             deviceUsage = (usage.deviceTotal - bonusFor(GrantTarget.Device)).coerceAtLeast(Duration.ZERO),
         )
-        // #105: no fallback to policy.deviceBudget any more — the migrated
-        // daily limit is a Condition.Always/SetBudget rule now, so an
-        // unlimited default here means only "no rule set one", never "the
-        // unified format still needs the old field to answer this".
-        val effectiveDeviceBudget = contextOutcome.deviceBudget ?: WeeklyBudget.UNLIMITED
+        // Net usage after subtracting apps exempt through contextual SafetyExempt
+        // (but not through the static policy tier, to avoid double-counting)
+        // and after granting bonus time — matching what the dedicated
+        // Policy.deviceBudget comparison below treats as "used".
+        val netDeviceUsage = (
+            usage.deviceTotal
+                - bonusFor(GrantTarget.Device)
+                - firstContextOutcome.safetyExempt
+                .filterNot(policy::isSafetyExempt)
+                .fold(Duration.ZERO) { acc: Duration, pkg: PackageName -> acc + usage.forPackage(pkg) }
+        ).coerceAtLeast(Duration.ZERO)
+
+        val secondContextOutcome = ContextRules.evaluate(
+            rules = policy.contextRules,
+            context = context,
+            hierarchy = hierarchyForRules,
+            installedPackages = installedPackages,
+            now = nowZdt,
+            deviceUsage = netDeviceUsage,
+        )
+        val effectiveDeviceBudget = secondContextOutcome.deviceBudget ?: WeeklyBudget.UNLIMITED
 
         // A RuleEffect.SafetyExempt rule sits at the same tier as the built-in
         // safety allowlist — a parent-configured invariant, not just a
         // contextual allow — so every place that used to ask Policy alone now
         // asks this instead.
         fun isSafetyExempt(pkg: PackageName): Boolean =
-            policy.isSafetyExempt(pkg) || pkg in contextOutcome.safetyExempt
+            policy.isSafetyExempt(pkg) || pkg in secondContextOutcome.safetyExempt
 
         // usage.deviceTotal already excludes Policy.isSafetyExempt apps (that
         // filtering happens where usage is collected, which only ever sees
@@ -97,7 +115,7 @@ object PolicyEngine {
         // anything. filterNot(policy::isSafetyExempt) avoids double-
         // subtracting an app that is exempt through both tiers at once.
         val deviceUsed = (
-            usage.deviceTotal - contextOutcome.safetyExempt
+            usage.deviceTotal - secondContextOutcome.safetyExempt
                 .filterNot(policy::isSafetyExempt)
                 .fold(Duration.ZERO) { acc, pkg -> acc + usage.forPackage(pkg) }
             ).coerceAtLeast(Duration.ZERO)
@@ -123,7 +141,7 @@ object PolicyEngine {
                 .filterNot(::isSafetyExempt)
                 .fold(Duration.ZERO) { acc, pkg -> acc + usage.forPackage(pkg) }
             category.id to statusOf(
-                allowed = (contextOutcome.categoryBudgets[category.id] ?: WeeklyBudget.UNLIMITED).forDay(weekday),
+                allowed = (secondContextOutcome.categoryBudgets[category.id] ?: WeeklyBudget.UNLIMITED).forDay(weekday),
                 used = used,
                 bonus = bonusFor(GrantTarget.Category(category.id)),
                 thresholds = policy.warningThresholds,
@@ -139,7 +157,7 @@ object PolicyEngine {
             // everything, it just does not enforce on all of it. Comes from
             // contextOutcome now, not AppRule.Budgeted — a per-app limit is an
             // ordinary RuleEffect.SetBudget rule, the same as a category's.
-            contextOutcome.appBudgets[pkg]?.let { budget ->
+            secondContextOutcome.appBudgets[pkg]?.let { budget ->
                 appBudgets[pkg] = statusOf(
                     allowed = budget.forDay(weekday),
                     used = usage.forPackage(pkg),
@@ -155,10 +173,10 @@ object PolicyEngine {
             // else may restrict the app while the rule applies — unless a
             // RuleEffect.AlwaysBlock override is also active for it, which
             // outranks a plain Allow (see AlwaysBlock's own doc comment).
-            // contextOutcome.blocked already reflects that precedence, so an
+            // secondContextOutcome.blocked already reflects that precedence, so an
             // app it still names despite being allowed is exactly the
             // override case, not a plain block a mere allow already beat.
-            if (pkg in contextOutcome.allowed && pkg !in contextOutcome.blocked) continue
+            if (pkg in secondContextOutcome.allowed && pkg !in secondContextOutcome.blocked) continue
 
             val reasons = buildList {
                 // A browser that ignores managed configuration would be a way
@@ -166,13 +184,13 @@ object PolicyEngine {
                 if (unmanageableBrowser(policy, browsers, pkg)) {
                     add(Reason.UnmanagedBrowser)
                 }
-                contextOutcome.blocked[pkg]?.let { rule ->
+                secondContextOutcome.blocked[pkg]?.let { rule ->
                     // A manual per-app block is an ordinary RuleEffect.Block
                     // rule now, the same as a scheduled one — AppRule.Blocked
                     // is no longer read here, so this is the one place hidden
                     // apps are decided too: hidden if any active blocking
                     // rule says so, not only the one reported below.
-                    if (pkg in contextOutcome.hidden) hide += pkg
+                    if (pkg in secondContextOutcome.hidden) hide += pkg
                     // #103: derived from the rule's own condition rather than
                     // assumed null. A window-based rule can say when it lifts;
                     // a Wi-Fi one still cannot, and null still means that.
@@ -227,7 +245,7 @@ object PolicyEngine {
             deviceBudget = deviceBudget,
             appBudgets = appBudgets,
             categoryBudgets = categoryBudgets,
-            activeContextRules = contextOutcome.activeRules,
+            activeContextRules = secondContextOutcome.activeRules,
             // Filtering stays on in an emergency. It blocks sites, not calls or
             // maps, so lifting it would buy nothing and cost the one protection
             // that has no bearing on getting help.
@@ -252,7 +270,7 @@ object PolicyEngine {
                 deviceBudget = deviceBudget,
                 appBudgets = appBudgets,
                 categoryBudgets = categoryBudgets,
-                contextSafetyExempt = contextOutcome.safetyExempt,
+                contextSafetyExempt = secondContextOutcome.safetyExempt,
                 hierarchy = hierarchy,
                 deviceState = deviceState,
             ),

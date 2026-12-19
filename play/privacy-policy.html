@@ -163,8 +163,10 @@ for advertising. There is no advertising in this app.</p>
 
 <h2>Third parties</h2>
 <p>None. The app contains no analytics, no crash reporting service, no advertising
-SDK and no social SDK. Its only network connection is to the relay the family
-chose, carrying encrypted family messages.</p>
+SDK and no social SDK. Its primary network connection is to the relay the family
+chose (carrying encrypted family messages), but it also connects to Nightscout's
+glucose server (`NightscoutActivity`, `NightscoutClient`) to read blood-glucose
+data from each phone — see [play/data-safety.md].</p>
 
 <h2>How long data is kept, and how to delete it</h2>
 <ul>
