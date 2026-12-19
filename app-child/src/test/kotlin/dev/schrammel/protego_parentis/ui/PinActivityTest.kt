@@ -149,7 +149,10 @@ class PinActivityTest {
     }
 
     private companion object {
-        const val ATTEMPTS = 100
+        // PBKDF2 at the current iteration count is deliberately slow; on a CI
+        // runner a first-PIN flow (PIN hash + recovery-code hash) can take
+        // longer than the 1 s budget 100 x 10 ms allowed before SEC-3.
+        const val ATTEMPTS = 1000
         const val POLL_MILLIS = 10L
     }
 }

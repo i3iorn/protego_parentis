@@ -366,15 +366,12 @@ def main() -> int:
             print(f"ntfy returned {error.code} for topic {args.topic}: {body[:200]}",
                   file=sys.stderr)
             if error.code == 401:
-                print("401: credentials refused for this topic — check the "
-                      "ntfy user/token and its ACL on the topic name.",
+                print("401: credentials refused for this topic — check the ntfy user/token and its ACL on the topic name.",
                       file=sys.stderr)
-            if args.once:
-                return 1
+            return 1
         except urllib.error.URLError as error:
             print(f"cannot reach {args.host}: {error.reason}", file=sys.stderr)
-            if args.once:
-                return 1
+            return 1
         if args.once or not args.follow:
             print(monitor.summary(), file=sys.stderr)
             return 0

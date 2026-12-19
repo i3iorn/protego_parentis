@@ -57,5 +57,9 @@ object FamilyData {
         SosStore(context).clear()
         PinRecoveryStore(context).clearOpenRequest()
         PinRecoveryStore(context).clearIncomingRequest()
+
+        // The child's app inventory we received from the family — it describes
+        // their device, not ours, and must not survive leaving the family.
+        AppInventoryStore(context).forgetAll()
     }
 }

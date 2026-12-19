@@ -100,7 +100,7 @@ class RecoveryCode(context: Context) {
     }
 
     companion object {
-        const val ITERATIONS = 500_000
+        const val ITERATIONS = 1_200_000
         private const val FILE_NAME = CREDENTIALS_PREFS_FILE
         private const val KEY_SALT = "recovery_salt"
         private const val KEY_HASH = "recovery_hash"
