@@ -121,6 +121,7 @@ abstract class ParentGatedActivity : DementorActivity() {
     /** Ends the session right away and leaves nothing gated on screen behind it. */
     private fun lockAndGoHome() {
         ParentSession.lock()
+        pinnedHere = false // prevent onDestroy from calling unpin() and re-unlocking
         val home = when (RoleStore(this).roleOrChild) {
             DeviceRole.CHILD -> Intent(this, HomeActivity::class.java)
             DeviceRole.PARENT -> ParentHomeActivity.intent(this)
