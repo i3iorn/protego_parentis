@@ -467,6 +467,11 @@ class JoinFamilyActivity : ParentGatedActivity() {
                 )
                 return@setOnClickListener
             }
+            val strength = PassphraseStrength.assess(passphrase)
+            if (strength is PassphraseVerdict.Unusable) {
+                input.error = refusalText(strength.why)
+                return@setOnClickListener
+            }
             val settings = config.load()
             val envelope = runCatching {
                 FamilyExports.seal(
