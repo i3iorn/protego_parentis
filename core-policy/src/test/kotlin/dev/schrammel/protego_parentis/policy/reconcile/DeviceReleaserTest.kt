@@ -57,11 +57,15 @@ private class RecordingPort(
         return true
     }
 
+    override fun currentPrivateDnsHost(): String? = privateDnsHost
+
     override fun setAlwaysOnVpn(packageName: String?): Boolean {
         alwaysOnVpn = packageName
         calls += "setAlwaysOnVpn($packageName)"
         return true
     }
+
+    override fun currentAlwaysOnVpn(): String? = alwaysOnVpn
 
     override fun setApplicationRestrictions(pkg: PackageName, restrictions: Map<String, RestrictionValue>) {
         calls += "setApplicationRestrictions($pkg, ${restrictions.size} restrictions)"
