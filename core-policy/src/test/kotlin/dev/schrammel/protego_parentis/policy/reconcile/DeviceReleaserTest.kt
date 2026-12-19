@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.policy.reconcile
 
 import dev.schrammel.protego_parentis.model.PackageName
+import dev.schrammel.protego_parentis.model.RestrictionValue
 import dev.schrammel.protego_parentis.policy.GAME
 import dev.schrammel.protego_parentis.policy.YOUTUBE
 import org.junit.Assert.assertEquals
@@ -21,6 +22,9 @@ private class RecordingPort(
     val calls = mutableListOf<String>()
     var ownershipCleared = false
         private set
+
+    var privateDnsHost: String? = null
+    var alwaysOnVpn: String? = null
 
     override fun setSuspended(packages: Set<PackageName>, suspended: Boolean): Set<PackageName> {
         calls += "setSuspended($suspended)"
@@ -45,6 +49,23 @@ private class RecordingPort(
     override fun clearDeviceOwner() {
         calls += "clearDeviceOwner"
         ownershipCleared = true
+    }
+
+    override fun setPrivateDnsHost(host: String?): Boolean {
+        privateDnsHost = host
+        calls += "setPrivateDnsHost($host)"
+        return true
+    }
+
+    override fun setAlwaysOnVpn(packageName: String?): Boolean {
+        alwaysOnVpn = packageName
+        calls += "setAlwaysOnVpn($packageName)"
+        return true
+    }
+
+    override fun setApplicationRestrictions(pkg: PackageName, restrictions: Map<String, RestrictionValue>) {
+        calls += "setApplicationRestrictions($pkg, ${restrictions.size} restrictions)"
+        delegate.setApplicationRestrictions(pkg, restrictions)
     }
 
     val restrictions get() = delegate.restrictions
@@ -150,5 +171,36 @@ class DeviceReleaserTest {
         assertEquals("not device owner", result.skippedReason)
         assertFalse(port.ownershipCleared)
         assertEquals(emptyList<String>(), port.calls)
+    }
+
+    @Test
+    fun `releasing unsets a private DNS host set by the app`() {
+        val port = RecordingPort()
+        port.privateDnsHost = "family.cloudflare-dns.com"
+
+        val result = DeviceReleaser(port, SELF_PACKAGE).release()
+
+        assertEquals(null, port.privateDnsHost)
+        assertTrue(result.dnsCleared)
+    }
+
+    @Test
+    fun `releasing removes the always-on VPN`() {
+        val port = RecordingPort()
+        port.alwaysOnVpn = SELF_PACKAGE.value
+
+        val result = DeviceReleaser(port, SELF_PACKAGE).release()
+
+        assertEquals(null, port.alwaysOnVpn)
+        assertTrue(result.vpnCleared)
+    }
+
+    @Test
+    fun `releasing clears managed application restrictions`() {
+        val port = RecordingPort()
+        val managed = setOf(GAME, YOUTUBE)
+        val result = DeviceReleaser(port, SELF_PACKAGE, managed).release()
+
+        assertTrue(result.appRestrictionsCleared.containsAll(managed))
     }
 }

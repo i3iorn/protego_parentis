@@ -8,6 +8,9 @@ data class ReleaseResult(
     val unsuspended: Set<PackageName> = emptySet(),
     val unhidden: Set<PackageName> = emptySet(),
     val restrictionsCleared: Set<String> = emptySet(),
+    val dnsCleared: Boolean = false,
+    val vpnCleared: Boolean = false,
+    val appRestrictionsCleared: Set<PackageName> = emptySet(),
     val skippedReason: String? = null,
 )
 
@@ -23,10 +26,15 @@ data class ReleaseResult(
  * authority to lift anything. Getting this backwards leaves a device permanently
  * locked with no app able to unlock it — which is exactly why the sequence lives
  * here, under test, rather than inline in an Android activity.
+ *
+ * Packages that carried managed application restrictions are cleared as well:
+ * leaving yesterday's blocklist on the device after release would leave apps
+ * blocked with no app able to unblock them.
  */
 class DeviceReleaser(
     private val port: DevicePolicyPort,
     private val selfPackage: PackageName,
+    private val managedPackages: Set<PackageName> = emptySet(),
 ) {
 
     fun release(): ReleaseResult {
@@ -45,6 +53,19 @@ class DeviceReleaser(
         val ourRestrictions = port.currentUserRestrictions() intersect TamperRestrictions.MANAGED
         ourRestrictions.forEach(port::clearUserRestriction)
 
+        // 2b. Unpin private DNS so the device reverts to its network's resolver.
+        port.setPrivateDnsHost(null)
+
+        // 2c. Remove the always-on VPN package so nothing tunnels through us.
+        port.setAlwaysOnVpn(null)
+
+        // 2d. Clear managed application restrictions for packages we managed.
+        // Leaving them would leave apps blocked with no app able to unblock them.
+        val clearedRestrictions = managedPackages.map { pkg ->
+            port.setApplicationRestrictions(pkg, emptyMap())
+            pkg
+        }.toSet()
+
         // 3. Make the app removable again, before we lose the right to say so.
         port.setUninstallBlocked(selfPackage, blocked = false)
 
@@ -56,6 +77,9 @@ class DeviceReleaser(
             unsuspended = suspended,
             unhidden = hidden,
             restrictionsCleared = ourRestrictions,
+            dnsCleared = port.currentPrivateDnsHost() == null,
+            vpnCleared = port.currentAlwaysOnVpn() == null,
+            appRestrictionsCleared = clearedRestrictions,
         )
     }
 }

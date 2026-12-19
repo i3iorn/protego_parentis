@@ -138,7 +138,7 @@ class EnforcementCoordinator(
      * See [DeviceReleaser] for why the order matters.
      */
     fun releaseDevice(): ReleaseResult =
-        DeviceReleaser(port, PackageName(appContext.packageName)).release()
+        DeviceReleaser(port, PackageName(appContext.packageName), reconciler.managedPackages()).release()
 
     /**
      * Returns null when usage access has not been granted — without it every

@@ -57,6 +57,9 @@ class PolicyReconciler(
         managedLast = emptyMap()
     }
 
+    /** Returns the set of packages that had managed application restrictions. */
+    fun managedPackages(): Set<PackageName> = managedLast.keys.toSet()
+
     fun reconcile(policy: Policy, enforcement: Enforcement): ReconcileResult {
         if (!port.isDeviceOwner()) {
             // Monitor-only mode, or the app lost ownership. Enforcement is not
