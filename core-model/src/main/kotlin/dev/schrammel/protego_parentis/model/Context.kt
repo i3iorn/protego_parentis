@@ -317,6 +317,10 @@ sealed interface RuleEffect {
      * mean before the rule engine could express it directly — a
      * parent-configured rule now, not a fixed invariant, so it can be as
      * narrow or as broad a condition/target as any other rule.
+     *
+     * Exempting an app lifts restrictions on it; it does not erase time the
+     * app has already spent. Used time stays counted in device and category
+     * totals regardless of rules added or activated afterwards.
      */
     data object SafetyExempt : RuleEffect
 
