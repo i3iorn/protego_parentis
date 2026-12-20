@@ -9,9 +9,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.ProvisioningDisclosure
 import dev.schrammel.protego_parentis.dpc.AndroidDevicePolicyPort
-import dev.schrammel.protego_parentis.setup.ComplianceActivity
-import dev.schrammel.protego_parentis.setup.DisclosureRecord
 
 /**
  * First-time setup's device-owner step, for the phone being limited.
@@ -37,9 +36,11 @@ open class DeviceOwnerActivity : DementorActivity() {
 
     /**
      * The compliance disclosure, shown on the adb onboarding path too — the
-     * QR provisioning flow opens [ComplianceActivity] automatically, but adb
+     * QR provisioning flow opens ComplianceActivity automatically, but adb
      * onboarding goes RoleSetup → DeviceOwner → JoinFamily and used to skip
-     * the monitored person's acknowledgement entirely.
+     * the monitored person's acknowledgement entirely. The activity is reached
+     * by class name through the root-package helper so `ui` does not import
+     * `setup` (which would form a second package cycle).
      */
     private val compliance = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -139,8 +140,8 @@ open class DeviceOwnerActivity : DementorActivity() {
     }
 
     private fun continueSetup() {
-        if (onboarding && DisclosureRecord(this).acknowledgedAt() == null) {
-            compliance.launch(ComplianceActivity.intent(this))
+        if (onboarding && ProvisioningDisclosure.acknowledgedAt(this) == null) {
+            compliance.launch(ProvisioningDisclosure.complianceIntent(this))
             return
         }
         proceedToJoin()
