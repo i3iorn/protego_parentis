@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.setup
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import android.util.TypedValue
@@ -117,6 +118,10 @@ class ComplianceActivity : DementorActivity() {
         AppRegistry.ruleMutationSink.rulesChanged()
         setResult(RESULT_OK)
         finish()
+    }
+
+    companion object {
+        fun intent(context: Context) = Intent(context, ComplianceActivity::class.java)
     }
 
 }

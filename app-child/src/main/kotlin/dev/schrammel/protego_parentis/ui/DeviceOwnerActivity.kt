@@ -7,8 +7,11 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.dpc.AndroidDevicePolicyPort
+import dev.schrammel.protego_parentis.setup.ComplianceActivity
+import dev.schrammel.protego_parentis.setup.DisclosureRecord
 
 /**
  * First-time setup's device-owner step, for the phone being limited.
@@ -31,6 +34,18 @@ import dev.schrammel.protego_parentis.dpc.AndroidDevicePolicyPort
 open class DeviceOwnerActivity : DementorActivity() {
 
     private var onboarding = false
+
+    /**
+     * The compliance disclosure, shown on the adb onboarding path too — the
+     * QR provisioning flow opens [ComplianceActivity] automatically, but adb
+     * onboarding goes RoleSetup → DeviceOwner → JoinFamily and used to skip
+     * the monitored person's acknowledgement entirely.
+     */
+    private val compliance = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == RESULT_OK) proceedToJoin()
+    }
 
     /**
      * Overridable so a Robolectric test can place the phone on either side of
@@ -124,6 +139,14 @@ open class DeviceOwnerActivity : DementorActivity() {
     }
 
     private fun continueSetup() {
+        if (onboarding && DisclosureRecord(this).acknowledgedAt() == null) {
+            compliance.launch(ComplianceActivity.intent(this))
+            return
+        }
+        proceedToJoin()
+    }
+
+    private fun proceedToJoin() {
         startActivity(
             JoinFamilyActivity.intent(this, onboarding = onboarding)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK),

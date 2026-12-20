@@ -7,6 +7,8 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.setup.ComplianceActivity
+import dev.schrammel.protego_parentis.setup.DisclosureRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +60,37 @@ class DeviceOwnerActivityTest {
     @Test
     fun `continue leads to the family-join step of onboarding`() {
         val activity = Robolectric.buildActivity(DeviceOwnerActivity::class.java).setup().get()
+
+        findButton(activity, activity.getString(R.string.owner_continue))!!.performClick()
+
+        assertEquals(
+            JoinFamilyActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
+    }
+
+    @Test
+    fun `adb onboarding shows the compliance disclosure before joining a family`() {
+        val activity = Robolectric.buildActivity(
+            DeviceOwnerActivity::class.java,
+            DeviceOwnerActivity.intent(context, onboarding = true),
+        ).setup().get()
+
+        findButton(activity, activity.getString(R.string.owner_continue))!!.performClick()
+
+        assertEquals(
+            ComplianceActivity::class.java.name,
+            shadowOf(activity).nextStartedActivity.component?.className,
+        )
+    }
+
+    @Test
+    fun `adb onboarding that already acknowledged disclosure goes straight to family join`() {
+        DisclosureRecord(context).markAcknowledged()
+        val activity = Robolectric.buildActivity(
+            DeviceOwnerActivity::class.java,
+            DeviceOwnerActivity.intent(context, onboarding = true),
+        ).setup().get()
 
         findButton(activity, activity.getString(R.string.owner_continue))!!.performClick()
 
