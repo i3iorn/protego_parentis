@@ -158,7 +158,10 @@ class SyncReceiver(
             // A little overlap on the window, because ntfy filters by whole
             // seconds and a message published in the same second as the last poll
             // would otherwise be missed. The replay guard removes the duplicates.
-            val since = config.lastPolledAt().minusSeconds(POLL_OVERLAP_SECONDS)
+            // A child-settable wall clock can leave lastPolledAt in the future;
+            // treating that as a valid cursor would poison `since` and ignore
+            // every poll until the real clock caught up.
+            val since = pollSince(config.lastPolledAt(), Instant.now())
 
             when (val result = client.poll(since)) {
                 is TransportResult.Failed -> {
@@ -374,6 +377,28 @@ class SyncReceiver(
         const val RESULT_SKIPPED_FRESH = "skipped: recently polled"
 
         private const val TAG = "DementorSync"
-        private const val POLL_OVERLAP_SECONDS = 5L
     }
+}
+
+/** Overlap on the poll window; ntfy filters by whole seconds. */
+internal const val POLL_OVERLAP_SECONDS = 5L
+
+/** How far ahead of now a persisted poll cursor may be before it is ignored. */
+internal const val POLL_CURSOR_FUTURE_TOLERANCE_SECONDS = 60L
+
+/**
+ * The `since` cursor for a poll, clamped if the stored cursor is in the future.
+ *
+ * lastPolledAt is written from the settable wall clock. Winding the clock
+ * forward before one successful poll would otherwise store a future cursor and
+ * make every later poll ask for messages since that future — silently skipping
+ * one-shot commands like LOCK_NOW.
+ */
+internal fun pollSince(lastPolledAt: Instant, now: Instant): Instant {
+    val anchor = if (lastPolledAt.isAfter(now.plusSeconds(POLL_CURSOR_FUTURE_TOLERANCE_SECONDS))) {
+        now
+    } else {
+        lastPolledAt
+    }
+    return anchor.minusSeconds(POLL_OVERLAP_SECONDS)
 }
