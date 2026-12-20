@@ -15,6 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
+import java.time.Instant
 import dev.schrammel.protego_parentis.sync.core.Enrolment
 import dev.schrammel.protego_parentis.sync.core.Fingerprints
 import dev.schrammel.protego_parentis.sync.core.SyncRole
@@ -90,6 +91,55 @@ class RosterReplicationTest {
      * the device just as silently in the log as it did in the notification
      * that used to be missing here too.
      */
+    @Test
+    fun `a roster tombstone removes a revoked parent after the one-shot message was missed`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        LocalDeviceId.useInTests("SELF-0000-0000")
+
+        val keys = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val parentId = Fingerprints.of(keys.public.encoded)
+        roster().enrol(
+            Vouch(
+                id = parentId,
+                name = "A revoked parent",
+                role = SyncRole.PARENT,
+                publicKey = Fingerprints.encodeKey(keys.public.encoded),
+            ),
+            Instant.now(),
+        )
+        val root = "roster/${parentId.value}"
+        state().writeAll(
+            mapOf(
+                "$root/name" to "A revoked parent",
+                "$root/role" to SyncRole.PARENT.name,
+                "$root/key" to Fingerprints.encodeKey(keys.public.encoded),
+            ),
+            origin = "ANOTHER-PARENT-DEVICE",
+            role = SyncRole.PARENT,
+        )
+        state().writeAll(
+            mapOf("$root/name" to null, "$root/role" to null, "$root/key" to null),
+            origin = "ANOTHER-PARENT-DEVICE",
+            role = SyncRole.PARENT,
+        )
+
+        replication().pullIntoRoster()
+        Audit.awaitIdle()
+
+        assertFalse(
+            "a replicated tombstone must drop a revoked parent the offline phone missed",
+            roster().devices.any { it.id == parentId },
+        )
+        assertTrue(
+            "the background revocation must be recorded",
+            Audit.entries(context).any {
+                it.action == AuditAction.DEVICE_REVOKED && it.subject == "A revoked parent"
+            },
+        )
+    }
+
     @Test
     fun `enrolling a parent's device this way still writes it into the shared history`() {
         RoleStore(context).choose(DeviceRole.CHILD)
