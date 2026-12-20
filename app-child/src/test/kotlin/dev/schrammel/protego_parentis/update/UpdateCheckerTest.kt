@@ -4,6 +4,7 @@ import android.content.Context
 import dev.schrammel.protego_parentis.sync.appVersionCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -62,6 +63,23 @@ class UpdateCheckerTest {
         val outcome = UpdateChecker.checkNow(context, source = FakeUpdateSource(manifest = current))
 
         assertEquals(UpdateOutcome.UP_TO_DATE, outcome)
+    }
+
+    @Test
+    fun `up to date clears a stale pending update and its cached apk`() {
+        val staleFile = File(context.cacheDir, "update-999.apk").apply { writeBytes(ByteArray(4)) }
+        val store = PendingUpdateStore(context)
+        store.pending = PendingUpdate(staleFile.absolutePath, "9.9.9")
+
+        val outcome = UpdateChecker.checkNow(
+            context = context,
+            source = FakeUpdateSource(manifest = manifest(versionCode = appVersionCode(context))),
+            pendingUpdateStore = store,
+        )
+
+        assertEquals(UpdateOutcome.UP_TO_DATE, outcome)
+        assertNull("a caught-up phone must not keep offering the old update", store.pending)
+        assertFalse("the cached APK should be deleted", staleFile.exists())
     }
 
     @Test
