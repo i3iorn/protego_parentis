@@ -1,7 +1,10 @@
 package dev.schrammel.protego_parentis.update
 
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -42,17 +45,9 @@ class UpdateClient(private val repoUrl: String = DEFAULT_REPO_URL) : UpdateSourc
                 if (connection.responseCode !in 200..299) return@runCatching false
 
                 val digest = MessageDigest.getInstance("SHA-256")
-                var total = 0L
-                destination.outputStream().use { out ->
+                val total = destination.outputStream().use { out ->
                     connection.inputStream.use { input ->
-                        val buffer = ByteArray(BUFFER_BYTES)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            out.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            total += read
-                        }
+                        copyWithLimit(input, out, digest, manifest.apkSize) ?: return@runCatching false
                     }
                 }
 
@@ -71,7 +66,9 @@ class UpdateClient(private val repoUrl: String = DEFAULT_REPO_URL) : UpdateSourc
         val connection = open(url)
         try {
             if (connection.responseCode !in 200..299) null
-            else connection.inputStream.bufferedReader().use { it.readText() }
+            else connection.inputStream.use { input ->
+                readBounded(input, MAX_MANIFEST_BYTES)?.toString(Charsets.UTF_8)
+            }
         } finally {
             connection.disconnect()
         }
@@ -88,7 +85,47 @@ class UpdateClient(private val repoUrl: String = DEFAULT_REPO_URL) : UpdateSourc
     private companion object {
         const val TAG = "DementorUpdate"
         const val DEFAULT_REPO_URL = "https://github.com/i3iorn/protego_parentis"
-        const val BUFFER_BYTES = 8192
         val TIMEOUT_MILLIS = TimeUnit.SECONDS.toMillis(30).toInt()
     }
+}
+
+internal const val MAX_MANIFEST_BYTES = 64 * 1024
+
+/** Reads at most [limit] bytes; null as soon as the stream would exceed it. */
+internal fun readBounded(input: InputStream, limit: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > limit) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
+/**
+ * Copies [input] to [out] updating [digest], stopping with null as soon as the
+ * stream exceeds [limit] bytes — a mis-served oversized artifact must not fill
+ * the cache directory before size verification runs at EOF.
+ */
+internal fun copyWithLimit(
+    input: InputStream,
+    out: OutputStream,
+    digest: MessageDigest,
+    limit: Long,
+): Long? {
+    val buffer = ByteArray(8192)
+    var total = 0L
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        if (total + read > limit) return null
+        out.write(buffer, 0, read)
+        digest.update(buffer, 0, read)
+        total += read
+    }
+    return total
 }
