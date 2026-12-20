@@ -125,9 +125,22 @@ internal object ContextRules {
          */
         deviceUsage: Duration,
     ): ContextOutcome {
-        val active = rules.filter {
-            val paused = it.pausedUntil
-            it.enabled && (paused == null || paused.isAfter(now.toInstant())) && holds(it.activeWhen, context, now, deviceUsage)
+        val active = rules.filter { rule ->
+            val paused = rule.pausedUntil
+            val enabled = rule.enabled && (paused == null || paused.isAfter(now.toInstant()))
+            if (!enabled) return@filter false
+            val loosens = rule.actions.any { action ->
+                action.effect is RuleEffect.Allow || action.effect is RuleEffect.SafetyExempt
+            }
+            if (loosens) {
+                // A loosening rule must not fire on a missing/unknown signal,
+                // even under a negation: Not(AtPlace(school)) with location off
+                // must not become an allowance. Restrictive rules keep the
+                // existing fail-closed boolean behaviour (and exceptWhen).
+                triState(rule.activeWhen, context, now, deviceUsage) == true
+            } else {
+                holds(rule.activeWhen, context, now, deviceUsage)
+            }
         }
 
         val blocked = LinkedHashMap<PackageName, ContextRule>()
@@ -266,6 +279,70 @@ internal object ContextRules {
                 condition.conditions.count { holds(it, context, now, deviceUsage, depth + 1) } >= condition.count
 
             is Condition.Not -> !holds(condition.condition, context, now, deviceUsage, depth + 1)
+        }
+    }
+
+    /**
+     * Three-valued evaluation used only for rules that can loosen restrictions.
+     *
+     * true/false are known; null means a signal needed to answer is missing
+     * (no Wi-Fi, no location, no battery, no nearby-device permission, no fresh
+     * glucose). Unknown propagates through Not/AllOf/AnyOf/AtLeast, and the
+     * caller treats null as "not active" — so revoking a permission can never
+     * turn an Allow or SafetyExempt rule on through a negation.
+     */
+    private fun triState(
+        condition: Condition,
+        context: DeviceContext,
+        now: ZonedDateTime,
+        deviceUsage: Duration,
+        depth: Int = 0,
+    ): Boolean? {
+        if (depth > MAX_DEPTH) return false
+
+        fun all(values: List<Boolean?>): Boolean? = when {
+            values.any { it == false } -> false
+            values.any { it == null } -> null
+            else -> true
+        }
+
+        fun any(values: List<Boolean?>): Boolean? = when {
+            values.any { it == true } -> true
+            values.any { it == null } -> null
+            else -> false
+        }
+
+        return when (condition) {
+            is Condition.Always -> true
+            is Condition.OnWifi -> context.wifiSsid?.let { it == condition.ssid }
+            is Condition.NearDevice ->
+                if (!context.nearbyDevicesKnown) null
+                else context.nearbyDevices.any { it.value.equals(condition.tag.value, ignoreCase = true) }
+            is Condition.AtPlace ->
+                if (!context.locationKnown) null
+                else condition.place in context.insidePlaces
+            is Condition.BatteryBelow -> context.batteryPercent?.let { it <= condition.percent }
+            is Condition.DuringWindow -> ScheduleResolver.isActive(condition.window, now)
+            is Condition.AllowanceSpent -> deviceUsage >= condition.minutes.minutes
+            is Condition.GlucoseBelow -> freshGlucose(context, now)?.let { it < condition.mgdl }
+            is Condition.GlucoseAbove -> freshGlucose(context, now)?.let { it > condition.mgdl }
+            is Condition.GlucoseStale -> {
+                val reading = context.glucose
+                reading == null ||
+                    JavaDuration.between(reading.at, now.toInstant()).toMinutes() >= condition.minutes
+            }
+            is Condition.AllOf -> all(condition.conditions.map { triState(it, context, now, deviceUsage, depth + 1) })
+            is Condition.AnyOf -> any(condition.conditions.map { triState(it, context, now, deviceUsage, depth + 1) })
+            is Condition.AtLeast -> {
+                val values = condition.conditions.map { triState(it, context, now, deviceUsage, depth + 1) }
+                val trues = values.count { it == true }
+                when {
+                    trues >= condition.count -> true
+                    trues + values.count { it == null } >= condition.count -> null
+                    else -> false
+                }
+            }
+            is Condition.Not -> triState(condition.condition, context, now, deviceUsage, depth + 1)?.not()
         }
     }
 

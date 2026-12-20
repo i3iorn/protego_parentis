@@ -185,6 +185,31 @@ class ContextRulesTest {
     }
 
     @Test
+    fun `a negated unknown sensor cannot activate an Allow or SafetyExempt rule`() {
+        val awayFromSchool = Condition.Not(Condition.AtPlace(schoolPlace))
+        val allow = rule(awayFromSchool, RuleEffect.Allow, name = "allow")
+        val exempt = rule(awayFromSchool, RuleEffect.SafetyExempt, name = "exempt")
+
+        val allowOutcome = evaluate(listOf(allow), DeviceContext.UNKNOWN)
+        val exemptOutcome = evaluate(listOf(exempt), DeviceContext.UNKNOWN)
+
+        assertTrue("unknown location must not allow", allowOutcome.allowed.isEmpty())
+        assertTrue("unknown location must not exempt", exemptOutcome.safetyExempt.isEmpty())
+    }
+
+    @Test
+    fun `a negated sensor still activates an Allow rule when the signal is known`() {
+        val awayFromSchool = Condition.Not(Condition.AtPlace(schoolPlace))
+        val allow = rule(awayFromSchool, RuleEffect.Allow, name = "allow")
+
+        val atHome = evaluate(listOf(allow), DeviceContext(insidePlaces = setOf(PlaceId("home"))))
+        val atSchool = evaluate(listOf(allow), DeviceContext(insidePlaces = setOf(schoolPlace)))
+
+        assertTrue(GAME in atHome.allowed)
+        assertTrue(atSchool.allowed.isEmpty())
+    }
+
+    @Test
     fun `an empty all-of holds and an empty any-of does not`() {
         // A rule still being built has no conditions chosen. It must not start
         // blocking things on its own.

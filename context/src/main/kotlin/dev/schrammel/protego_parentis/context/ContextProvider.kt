@@ -54,12 +54,18 @@ class ContextProvider(context: Context) {
         canReadNearbyDevices = hasPermission(Manifest.permission.BLUETOOTH_CONNECT),
     )
 
-    fun current(places: List<Place>): DeviceContext = DeviceContext(
-        wifiSsid = wifiSsid(),
-        nearbyDevices = nearbyDevices(),
-        insidePlaces = insidePlaces(places),
-        batteryPercent = BatteryReader.percent(appContext),
-    )
+    fun current(places: List<Place>): DeviceContext {
+        val capabilities = capabilities()
+        val knownPlaces = placesIfKnown(places)
+        return DeviceContext(
+            wifiSsid = wifiSsid(),
+            nearbyDevices = nearbyDevices(),
+            insidePlaces = knownPlaces.orEmpty(),
+            batteryPercent = BatteryReader.percent(appContext),
+            locationKnown = knownPlaces != null,
+            nearbyDevicesKnown = capabilities.canReadNearbyDevices,
+        )
+    }
 
     // ---------- Wi-Fi ----------
 

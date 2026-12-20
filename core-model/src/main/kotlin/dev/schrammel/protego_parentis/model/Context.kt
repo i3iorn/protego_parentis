@@ -126,10 +126,19 @@ data class DeviceContext(
     val batteryPercent: Int? = null,
     /** The newest glucose reading this phone has, or null if it has none. */
     val glucose: GlucoseReading? = null,
+    /**
+     * Whether the location/place lookup could actually be performed. An empty
+     * [insidePlaces] is ambiguous — genuinely outside every saved place, or
+     * no permission/no fresh fix — so negation of a place condition needs this
+     * to stay fail-closed.
+     */
+    val locationKnown: Boolean = true,
+    /** Whether Bluetooth could be read at all (permission, adapter). */
+    val nearbyDevicesKnown: Boolean = true,
 ) {
     companion object {
         /** Nothing known: no Wi-Fi, nothing nearby, nowhere recognised. */
-        val UNKNOWN = DeviceContext()
+        val UNKNOWN = DeviceContext(locationKnown = false, nearbyDevicesKnown = false)
     }
 }
 
