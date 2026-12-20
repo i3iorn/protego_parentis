@@ -361,14 +361,18 @@ class JoinFamilyActivity : ParentGatedActivity() {
         // The same string, as a picture. Sized from the screen rather than fixed:
         // a code that is meant to be read by another phone's camera should be as
         // large as the card allows, and 320dp on a tablet is a stamp.
-        addView(
-            actionButton().apply {
-                setText(R.string.join_offer_nearby)
-                setOnClickListener {
-                    startActivity(LanOfferActivity.intent(this@JoinFamilyActivity))
-                }
-            },
-        )
+        // Handing the family to a nearby phone is a parent action, never part
+        // of the read-only view — LanOfferActivity also gates itself on the PIN.
+        if (canEdit) {
+            addView(
+                actionButton().apply {
+                    setText(R.string.join_offer_nearby)
+                    setOnClickListener {
+                        startActivity(LanOfferActivity.intent(this@JoinFamilyActivity))
+                    }
+                },
+            )
+        }
 
         token?.let(FamilyTokens::encode)?.let { code ->
             val side = (resources.displayMetrics.widthPixels * QR_SCREEN_FRACTION).toInt()
