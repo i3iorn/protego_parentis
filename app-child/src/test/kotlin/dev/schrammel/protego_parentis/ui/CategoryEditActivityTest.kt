@@ -80,6 +80,40 @@ class CategoryEditActivityTest {
     }
 
     @Test
+    fun `editing an existing category preserves its id and updates its budget rule`() {
+        val existing = StoredCategory(id = "games-id", name = "Games", limitMinutes = 0, packages = emptySet())
+        val existingRule = ContextRule(
+            id = "migrated-category-budget-games-id",
+            name = "Games",
+            enabled = true,
+            condition = Condition.Always,
+            effect = RuleEffect.SetBudget(WeeklyBudget.flat(30.minutes)),
+            target = RuleTarget.Categories(setOf(CategoryId("games-id"))),
+        )
+        store().categories = listOf(existing)
+        rules().upsert(existingRule)
+
+        val activity = activity(id = "games-id")
+        // Feed the loaded state directly rather than racing Background.load:
+        // the screen is synchronous from here on and the test is deterministic.
+        activity.applyLoaded(existing, rules().rules)
+        nameField(activity)?.setText("Board games")
+        dragSlider(activity, 4) // 20 minutes
+
+        clickButton(activity, "Save")
+
+        val saved = store().categories.single()
+        assertEquals("the category keeps its id so its budget rule stays attached", "games-id", saved.id)
+        assertEquals("Board games", saved.name)
+        val attached = rules().rules.filter {
+            it.target == RuleTarget.Categories(setOf(CategoryId("games-id")))
+        }
+        assertEquals("the migrated budget rule must be updated, not duplicated", 1, attached.size)
+        assertEquals("migrated-category-budget-games-id", attached.single().id)
+        assertEquals(RuleEffect.SetBudget(WeeklyBudget.flat(20.minutes)), attached.single().effect)
+    }
+
+    @Test
     fun `a blank name is refused rather than saving an unnamed category`() {
         val activity = activity()
         nameField(activity)?.setText("   ")
