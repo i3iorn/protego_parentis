@@ -116,14 +116,22 @@ class InboxActivity : ParentGatedActivity() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.inbox_title)))
 
+        // Each render gets its own list container: a Background.load result from
+        // an earlier render (for example the one the PIN callback starts right
+        // before onResume starts another) writes into its detached container
+        // instead of appending duplicate cards to the visible column.
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(rows)
+
         Background.load(
             this,
             { coordinator.pending().sortedBy { it.expiresAt } },
             onResult = { pending ->
+                rows.removeAllViews()
                 if (pending.isEmpty()) {
-                    column.addView(bodyText(getString(R.string.inbox_empty)))
+                    rows.addView(bodyText(getString(R.string.inbox_empty)))
                 } else {
-                    addCollapsibleRows(column, pending.map(::localRequestCard))
+                    addCollapsibleRows(rows, pending.map(::localRequestCard))
                 }
             },
         )
