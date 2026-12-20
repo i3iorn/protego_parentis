@@ -64,6 +64,29 @@ class UsageReplayTest {
     // ---------- the session that is still running ----------
 
     @Test
+    fun `a session crossing the window start counts only the in-window portion`() {
+        val result = UsageReplay.replay(
+            listOf(resumed(game, minute(0)), paused(game, minute(90))),
+            untilMillis = minute(180),
+            windowStartMillis = minute(60),
+        )
+
+        assertEquals(30.minutes, result.totals[PackageName(game)])
+    }
+
+    @Test
+    fun `a session still open across the window start counts from the window start`() {
+        val result = UsageReplay.replay(
+            listOf(resumed(game, minute(0))),
+            untilMillis = minute(120),
+            windowStartMillis = minute(60),
+        )
+
+        assertEquals(60.minutes, result.totals[PackageName(game)])
+        assertEquals(PackageName(game), result.openPackage)
+    }
+
+    @Test
     fun `an open session counts up to the end of the window`() {
         val result = UsageReplay.replay(
             listOf(resumed(game, minute(50))),

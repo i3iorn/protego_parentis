@@ -14,6 +14,8 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.time.Duration
 
+private const val LOOKBACK_MILLIS = 24L * 60 * 60 * 1000
+
 /** Usage for the current policy day, plus whatever is on screen right now. */
 data class CollectedUsage(
     val snapshot: UsageSnapshot,
@@ -68,8 +70,12 @@ class UsageCollector(context: Context) {
         toMillis: Long,
     ): CollectedUsage {
         val replayed = UsageReplay.replay(
-            events = readEvents(fromMillis, toMillis),
+            // Look back before the window so a session already foreground at the
+            // 04:00 boundary is still open when the replay starts; the replay
+            // clips that session's start to `fromMillis`.
+            events = readEvents(fromMillis - LOOKBACK_MILLIS, toMillis),
             untilMillis = toMillis,
+            windowStartMillis = fromMillis,
         )
 
         // Every foreground minute counts, including time in apps that rules
