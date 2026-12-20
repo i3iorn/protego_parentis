@@ -85,6 +85,16 @@ internal class SyncHealthCheck(context: Context) {
     fun lastSuccessAt(stage: Stage): Instant? =
         prefs.getLong(lastOkKey(stage), 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
 
+    /**
+     * Whether [stage] has attempts on record and its last success is older
+     * than [maxAge] at [now]. A stage with no attempts yet is not stale.
+     */
+    fun isStale(stage: Stage, maxAge: kotlin.time.Duration, now: Instant = Instant.now()): Boolean {
+        if (snapshot(stage).total == 0L) return false
+        val last = lastSuccessAt(stage)?.toEpochMilli() ?: 0L
+        return successIsStale(last, now.toEpochMilli(), maxAge.inWholeMilliseconds)
+    }
+
     /** Clears every stage's window and flags — used between family setups. */
     fun reset() {
         prefs.edit {
