@@ -32,9 +32,13 @@ Declaration text:
 > control app cannot see is an app with no limit on it, and neither parent nor
 > child would be told it had been missed.
 >
-> The list is read on the device and used on the device. It is never transmitted:
-> what leaves the phone is a daily summary naming at most the five most-used apps,
-> which the young person can see on their own device in the same detail.
+> The list is read on the device and used on the device. The app inventory —
+> package name and display label only, with no usage, icons or other device data
+> — is sent to the family's other phones in response to a parent request (a
+> newly installed app's package name and label is reported the same way), so a
+> parent's rule screen can name and offer the apps. It is encrypted in transit.
+> What else leaves the phone is a daily summary naming at most the ten most-used
+> apps, which the young person can see on their own device in the same detail.
 >
 > A `<queries>` element cannot substitute here, because the set of apps to be
 > limited is not known in advance — it is whatever the young person installs.

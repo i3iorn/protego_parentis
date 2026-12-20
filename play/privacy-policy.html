@@ -192,8 +192,10 @@ data from each phone — see [play/data-safety.md].</p>
       notified of every position request. No coordinates leave the phone for any
       other reason.</li>
   <li><strong>See all installed apps</strong> — to show the family which apps are
-      on the phone, apply per-app limits, and flag newly installed apps. The list
-      never leaves the device.</li>
+      on the phone, apply per-app limits, and flag newly installed apps. The app
+      inventory — package name and display label only, no usage or icons — is
+      sent to the family's other phones when a parent requests it (and a newly
+      installed app's package name and label is reported the same way).</li>
   <li><strong>Camera</strong> — used for one thing: reading a family code off
       another phone's screen when joining. Frames are decoded in memory and
       discarded. Nothing is photographed, saved or sent, and the permission is

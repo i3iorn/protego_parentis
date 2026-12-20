@@ -75,6 +75,14 @@ It is transferred, and the encryption is a mitigation, not an exemption.
   and the ten most-used apps with durations — no timestamps, no history
   (`DAILY_SUMMARY`).
 
+### App activity → Installed apps
+- **Collected:** Yes. **Shared:** Yes. **Purpose:** App functionality. **Required.**
+- Package names and display labels of launchable apps on the managed phone.
+  Sent to the family's other phones in answer to a parent's
+  `APP_INVENTORY_REQUESTED` (`APP_INVENTORY`) and when a new app is noticed
+  (`APP_INSTALLED`). No usage, icons or other device data travel with the list;
+  it is encrypted in transit.
+
 ### Web browsing → Web browsing history
 - **Collected:** Yes. **Shared:** Yes. **Purpose:** App functionality. **Optional**
   and **off by default** (`WebFilterStore.countVisits`).
@@ -112,6 +120,7 @@ above to the actual sends.
 | `PLACE_TRANSITION` | Location → Approximate location (place name only, no coordinates) |
 | `CHAT_MESSAGE` | Messages → Other in-app messages |
 | `DAILY_SUMMARY` | App activity → Other actions |
+| `APP_INVENTORY`, `APP_INSTALLED` | App activity → Installed apps |
 | `WEB_SUMMARY` | Web browsing → Web browsing history |
 | `DIAGNOSTICS_REPORT` | App info and performance → Diagnostics |
 
@@ -174,9 +183,8 @@ none is accessible to the app:
 
 Name · Email address · Phone number · Address · Financial info · Photos ·
 Videos · Audio · Files and docs · Calendar · Contacts · Call logs · SMS ·
-Search history · Installed app *inventory sent off the device* (the list is read
-on the device and never transmitted) · Crash logs (stored only on the phone:
-redacted and encrypted, never transmitted) · Advertising ID · Purchase history.
+Search history · Crash logs (stored only on the phone: redacted and encrypted,
+never transmitted) · Advertising ID · Purchase history.
 
 Crash details never leave the phone. An uncaught exception is reduced to
 exception class names and app code locations (exception messages, arguments and
