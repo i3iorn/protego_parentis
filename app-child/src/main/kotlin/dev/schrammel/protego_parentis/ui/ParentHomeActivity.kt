@@ -74,6 +74,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
 
 
     override fun onParentPhoneReady(savedInstanceState: Bundle?) {
+        selectedChildId = savedInstanceState?.getString(STATE_SELECTED_CHILD)?.let(::DeviceId)
         sync = SyncGraph.get(this)
         inbox = InboxStore(this)
         summaries = DailySummaryStore(this)
@@ -94,6 +95,11 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         // Opening the app is the moment a parent expects to be up to date, so a
         // poll happens here rather than only on a timer.
         pollQuietly()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        selectedChildId?.let { outState.putString(STATE_SELECTED_CHILD, it.value) }
     }
 
     private fun render() {
@@ -151,8 +157,10 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         // hint that a second could exist (#43). The selection decides which
         // child the Rules rows below are about.
         val children = RosterStore(this).children()
+        if (children.none { it.id == selectedChildId }) {
+            selectedChildId = children.firstOrNull()?.id
+        }
         if (children.size > 1) {
-            if (children.none { it.id == selectedChildId }) selectedChildId = children.first().id
             column.addView(childChips(children))
         }
 
@@ -503,6 +511,9 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
     }
 
     companion object {
+        /** Saved so a rotation keeps the selected child rather than snapping back to the first. */
+        private const val STATE_SELECTED_CHILD = "selectedChildId"
+
         /** How long since the last telemetry before a quiet inbox stops looking like good news. */
         private val STALE_CHECKIN_THRESHOLD: java.time.Duration = java.time.Duration.ofHours(24)
 

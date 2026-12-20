@@ -200,16 +200,31 @@ class BonusActivity : ParentGatedActivity() {
      * else the family's only managed phone. Null only when the roster holds
      * no single answer, in which case the grant goes out unaddressed (the
      * legacy form every managed phone would apply).
+     *
+     * An explicit target is only honoured while that phone is still in the
+     * roster — a child removed while the picker result was in flight must not
+     * receive a grant.
      */
-    private val targetChild: DeviceId? by lazy {
-        intent.getStringExtra(EXTRA_TARGET_CHILD)?.let(::DeviceId)
-            ?: RosterStore(this).children().singleOrNull()?.id
+    internal val targetChild: DeviceId? by lazy {
+        val children = RosterStore(this).children()
+        val explicit = intent.getStringExtra(EXTRA_TARGET_CHILD)?.let(::DeviceId)
+        if (explicit != null) {
+            children.firstOrNull { it.id == explicit }?.id
+        } else {
+            children.singleOrNull()?.id
+        }
     }
 
     private fun send(minutes: Int) {
         if (!debounced()) return
 
+        val explicit = intent.getStringExtra(EXTRA_TARGET_CHILD)?.let(::DeviceId)
         val recipient = targetChild
+        if (explicit != null && recipient == null) {
+            toast(R.string.rules_target_gone)
+            finish()
+            return
+        }
         sync.publishBonus(minutes, recipient)
         Audit.record(
             context = this,
