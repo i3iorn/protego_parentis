@@ -45,7 +45,7 @@ class UsageCollector(context: Context) {
         val day = PolicyClock.policyDay(now, policy.timeZone, policy.dayBoundaryHour)
         val dayStart = PolicyClock.dayStart(day, policy.timeZone, policy.dayBoundaryHour)
 
-        return snapshotFor(policy, day, dayStart.toEpochMilli(), now.toEpochMilli())
+        return snapshotFor(day, dayStart.toEpochMilli(), now.toEpochMilli())
     }
 
     /**
@@ -59,11 +59,10 @@ class UsageCollector(context: Context) {
         val start = PolicyClock.dayStart(day, policy.timeZone, policy.dayBoundaryHour)
         val end = PolicyClock.dayEnd(day, policy.timeZone, policy.dayBoundaryHour)
 
-        return snapshotFor(policy, day, start.toEpochMilli(), end.toEpochMilli()).snapshot
+        return snapshotFor(day, start.toEpochMilli(), end.toEpochMilli()).snapshot
     }
 
     private fun snapshotFor(
-        policy: Policy,
         day: LocalDate,
         fromMillis: Long,
         toMillis: Long,
@@ -73,12 +72,10 @@ class UsageCollector(context: Context) {
             untilMillis = toMillis,
         )
 
-        // Safety-exempt apps do not count against the device budget — a long call
-        // must not eat the day's screen time.
-        val deviceTotal = replayed.totals
-            .filterKeys { !policy.isSafetyExempt(it) }
-            .values
-            .fold(Duration.ZERO, Duration::plus)
+        // Every foreground minute counts, including time in apps that rules
+        // exempt now or later. An exemption frees an app from being restricted;
+        // it cannot retroactively erase the usage that already hit the budget.
+        val deviceTotal = replayed.totals.values.fold(Duration.ZERO, Duration::plus)
 
         return CollectedUsage(
             snapshot = UsageSnapshot(day, deviceTotal, replayed.totals),

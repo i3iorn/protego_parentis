@@ -178,7 +178,7 @@ class CategoryBudgetTest {
     }
 
     @Test
-    fun `an exempt app does not spend its category's allowance`() {
+    fun `an exempt app's time still spends its category's allowance`() {
         val result = PolicyEngine.evaluate(
             policy = policy(
                 appRules = mapOf(HOMEWORK to AppRule.AlwaysAllowed),
@@ -192,9 +192,12 @@ class CategoryBudgetTest {
             now = at("2026-08-21", "18:00"),
         )
 
-        // Only GAME's ten minutes count; HOMEWORK's three hours are exempt.
-        assertEquals(50.minutes, result.categoryBudgets.getValue(games).remaining)
-        assertEquals(emptyMap<Any, Any>(), result.suspend)
+        // HOMEWORK's three hours still count; the exemption only keeps HOMEWORK
+        // itself from being restricted.
+        assertEquals(Duration.ZERO, result.categoryBudgets.getValue(games).remaining)
+        assertEquals(BudgetLevel.EXHAUSTED, result.categoryBudgets.getValue(games).level)
+        assertNull(result.suspend[HOMEWORK])
+        assertTrue(result.suspend[GAME] is Reason.CategoryBudgetExhausted)
     }
 
     // ---------- interaction with other rules ----------
