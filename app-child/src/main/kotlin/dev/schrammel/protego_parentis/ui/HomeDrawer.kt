@@ -9,6 +9,9 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.lifecycle.LifecycleOwner
 import dev.schrammel.protego_parentis.R
 
 /**
@@ -34,12 +37,25 @@ internal fun Activity.showHomeDrawer(
     val frame = findViewById<FrameLayout>(android.R.id.content)
     val panelWidth = (resources.displayMetrics.widthPixels * PANEL_FRACTION).toInt()
     var overlay: FrameLayout? = null
+    var backCallback: OnBackPressedCallback? = null
 
     /** Removes the drawer, then hands over. Gone first, always. */
     fun close(onClosed: () -> Unit = {}) {
         overlay?.let { frame.removeView(it) }
         overlay = null
+        backCallback?.let { callback -> callback.remove() }
+        backCallback = null
         onClosed()
+    }
+
+    val dispatcherOwner = this as? OnBackPressedDispatcherOwner
+    val lifecycleOwner = this as? LifecycleOwner
+    if (dispatcherOwner != null && lifecycleOwner != null) {
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = close()
+        }
+        backCallback = callback
+        dispatcherOwner.onBackPressedDispatcher.addCallback(lifecycleOwner, callback)
     }
 
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
