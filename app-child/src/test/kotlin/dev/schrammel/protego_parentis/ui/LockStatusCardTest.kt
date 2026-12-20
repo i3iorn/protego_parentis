@@ -60,10 +60,13 @@ class LockStatusCardTest {
     @Test
     fun countdownForAPastMomentSaysTheClockTimeOnly() {
         // Already lifted: there is no remaining time to name, so the duration
-        // half is omitted rather than showing a wrong "opens in -3 m".
+        // half is omitted rather than showing a wrong "opens in -3 m", and the
+        // clock time is not repeated in a trailing "— at".
         val at = ZonedDateTime.now(zone).minusMinutes(3).toInstant()
+        val clock = formatTime(at)
         val phrase = activity.countdown(at)
-        assertTrue("past moment must use the clock-time form: $phrase", phrase.startsWith(activity.getString(dev.schrammel.protego_parentis.R.string.lock_status_opens_at, formatTime(at)).substringBefore(" —").take(3)))
+        assertEquals(activity.getString(R.string.lock_status_opens_at, clock), phrase)
+        assertEquals("clock time must appear once: $phrase", 1, phrase.split(clock).size - 1)
     }
 
     @Test

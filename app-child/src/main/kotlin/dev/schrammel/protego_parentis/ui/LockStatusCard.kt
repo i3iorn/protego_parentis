@@ -138,18 +138,15 @@ internal fun Activity.lockStatusCard(snapshot: EnforcementSnapshot): View? {
  */
 internal fun Activity.countdown(at: Instant): String {
     val minutes = Duration.between(Instant.now(), at).toMinutes()
-    val duration = if (minutes >= 0) {
-        // "Right now" is a future moment of zero minutes, so it must stay in
-        // the duration form ("opens in 0m") — `formatDuration` would call it
-        // "under a minute", which reads as if the restriction had already
-        // lifted rather than about to.
-        getString(
-            R.string.lock_status_opens_in,
-            if (minutes == 0L) getString(dev.schrammel.protego_parentis.format.R.string.format_minutes, 0)
-            else formatDuration(minutes.minutes),
-        )
-    } else {
-        getString(R.string.lock_status_opens_at, formatTime(at))
-    }
+    if (minutes < 0) return getString(R.string.lock_status_opens_at, formatTime(at))
+    // "Right now" is a future moment of zero minutes, so it must stay in
+    // the duration form ("opens in 0m") — `formatDuration` would call it
+    // "under a minute", which reads as if the restriction had already
+    // lifted rather than about to.
+    val duration = getString(
+        R.string.lock_status_opens_in,
+        if (minutes == 0L) getString(dev.schrammel.protego_parentis.format.R.string.format_minutes, 0)
+        else formatDuration(minutes.minutes),
+    )
     return getString(R.string.lock_status_countdown, duration, formatTime(at))
 }
