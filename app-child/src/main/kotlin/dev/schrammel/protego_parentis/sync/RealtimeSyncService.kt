@@ -138,9 +138,7 @@ class RealtimeSyncService : Service() {
                 // reconnect.
                 backoffMillis = MIN_BACKOFF_MILLIS
             } else {
-                Log.d(TAG, "Realtime stream failed", connected.exceptionOrNull())
-                health.record(SyncHealthCheck.Stage.STREAM, success = false)
-                Diagnostics.record(this, DiagnosticEvent.SYNC_STREAM_FAILED)
+                noteStreamFailure(connected.exceptionOrNull())
             }
 
             if (stopped) return
@@ -151,6 +149,19 @@ class RealtimeSyncService : Service() {
             }
             backoffMillis = (backoffMillis * 2).coerceAtMost(MAX_BACKOFF_MILLIS)
         }
+    }
+
+    /**
+     * Records a failed stream attempt unless this failure is the intentional
+     * teardown in [onDestroy]. Disconnecting a blocked read throws
+     * SocketException; that close is not a sync failure and must not feed the
+     * STREAM failure window.
+     */
+    internal fun noteStreamFailure(failure: Throwable?) {
+        if (stopped) return
+        Log.d(TAG, "Realtime stream failed", failure)
+        health.record(SyncHealthCheck.Stage.STREAM, success = false)
+        Diagnostics.record(this, DiagnosticEvent.SYNC_STREAM_FAILED)
     }
 
     /** Opens the stream and reads from it until it ends, fails, or [stopped]. */
