@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.ui
 
 import android.content.Intent
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -74,10 +75,20 @@ class CategoryEditRemoteTest {
         RoleStore(context).choose(DeviceRole.CHILD)
     }
 
-    private fun editor() = Robolectric.buildActivity(
-        CategoryEditActivity::class.java,
-        CategoryEditActivity.intent(context, "games-id", childId),
-    ).setup().get()
+    private fun editor(): CategoryEditActivity {
+        val activity = Robolectric.buildActivity(
+            CategoryEditActivity::class.java,
+            CategoryEditActivity.intent(context, "games-id", childId),
+        ).setup().get()
+        val deadline = System.currentTimeMillis() + 10_000
+        val main = shadowOf(Looper.getMainLooper())
+        while (System.currentTimeMillis() < deadline) {
+            main.idle()
+            if (findSeekBar(activity.window.decorView) != null) return activity
+            Thread.sleep(10)
+        }
+        throw AssertionError("the category screen never loaded")
+    }
 
     @Test
     fun `a limit saved for the child's phone becomes a rule on that ruleset`() {

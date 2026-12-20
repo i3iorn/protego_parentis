@@ -11,6 +11,8 @@ import dev.schrammel.protego_parentis.security.ParentSession
 import dev.schrammel.protego_parentis.sync.RemoteDiagnosticsStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,10 +24,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * A parent's view of a remote child's diagnostic log — the request/cache
- * shape mirrors [AppPickerActivityTest]'s, but with no [Background] load in
- * the way: rendering here is synchronous, so no `awaitRow`-style retry is
- * needed, only advancing the looper past [RemoteDiagnosticsActivity]'s own
- * `postDelayed` poll.
+ * shape mirrors [AppPickerActivityTest]'s. The log read runs through
+ * [Background], so every assertion awaits the render rather than assuming
+ * the screen is synchronous.
  */
 @RunWith(RobolectricTestRunner::class)
 class RemoteDiagnosticsActivityTest {
@@ -44,16 +45,16 @@ class RemoteDiagnosticsActivityTest {
         context.getSharedPreferences("remote_diagnostics", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    private fun controller() = Robolectric.buildActivity(
+        RemoteDiagnosticsActivity::class.java,
+        RemoteDiagnosticsActivity.intent(context, childId),
+    ).setup()
+
     @Test
     fun `offers to request a log when nothing has arrived yet`() {
-        val activity = Robolectric.buildActivity(
-            RemoteDiagnosticsActivity::class.java,
-            RemoteDiagnosticsActivity.intent(context, childId),
-        ).setup().get()
+        val activity = controller().get()
 
-        requireNotNull(findText(activity.window.decorView, activity.getString(R.string.remote_diagnostics_empty))) {
-            "the empty hint should show before any log has arrived"
-        }
+        awaitText(activity, activity.getString(R.string.remote_diagnostics_empty))
         requireNotNull(findButton(activity.window.decorView, activity.getString(R.string.remote_diagnostics_request))) {
             "the request button should always be offered"
         }
@@ -62,26 +63,37 @@ class RemoteDiagnosticsActivityTest {
     @Test
     fun `shows a cached log immediately, with a share button`() {
         RemoteDiagnosticsStore(context).setLog(childId, "1700000000000|SERVICE_STARTED|")
+        val activity = controller().get()
 
-        val activity = Robolectric.buildActivity(
-            RemoteDiagnosticsActivity::class.java,
-            RemoteDiagnosticsActivity.intent(context, childId),
-        ).setup().get()
-
-        requireNotNull(findText(activity.window.decorView, "SERVICE_STARTED", exact = false)) {
-            "the cached log's content should be rendered"
-        }
+        awaitText(activity, "SERVICE_STARTED", exact = false)
         requireNotNull(findButton(activity.window.decorView, activity.getString(R.string.diagnostics_share))) {
             "a share button should appear once there is something to share"
         }
     }
 
     @Test
+    fun `overlapping renders keep one cached log card`() {
+        RemoteDiagnosticsStore(context).setLog(childId, "1700000000000|SERVICE_STARTED|")
+        val controller = controller()
+        val activity = controller.get()
+        awaitText(activity, "SERVICE_STARTED", exact = false)
+
+        controller.pause().resume()
+
+        awaitText(activity, "SERVICE_STARTED", exact = false)
+        Thread.sleep(50)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(
+            "the log card must not be appended twice by overlapping loads",
+            1,
+            findButtons(activity.window.decorView, activity.getString(R.string.diagnostics_share)).size,
+        )
+    }
+
+    @Test
     fun `polls for a fresh log after requesting one, and shows it once it lands`() {
-        val activity = Robolectric.buildActivity(
-            RemoteDiagnosticsActivity::class.java,
-            RemoteDiagnosticsActivity.intent(context, childId),
-        ).setup().get()
+        val activity = controller().get()
+        awaitText(activity, activity.getString(R.string.remote_diagnostics_empty))
 
         val button = requireNotNull(
             findButton(activity.window.decorView, activity.getString(R.string.remote_diagnostics_request)),
@@ -101,9 +113,19 @@ class RemoteDiagnosticsActivityTest {
         // Past pollForFreshLog's first delayed check-back.
         shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.SECONDS)
 
-        requireNotNull(findText(activity.window.decorView, "SERVICE_STARTED", exact = false)) {
-            "the log that arrived after the request should appear without leaving this screen"
+        awaitText(activity, "SERVICE_STARTED", exact = false)
+    }
+
+    private fun awaitText(activity: RemoteDiagnosticsActivity, text: String, exact: Boolean = true): TextView {
+        val deadline = System.currentTimeMillis() + 10_000
+        val main = shadowOf(Looper.getMainLooper())
+        while (System.currentTimeMillis() < deadline) {
+            main.idle()
+            findText(activity.window.decorView, text, exact)?.let { return it }
+            Thread.sleep(10)
         }
+        fail("text '$text' never appeared on the diagnostics screen")
+        throw AssertionError()
     }
 
     private fun findButton(view: View, text: String): Button? {
@@ -114,6 +136,13 @@ class RemoteDiagnosticsActivityTest {
             }
         }
         return null
+    }
+
+    private fun findButtons(view: View, text: String): List<Button> = buildList {
+        if (view is Button && view.text == text) add(view)
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) addAll(findButtons(view.getChildAt(i), text))
+        }
     }
 
     private fun findText(view: View, text: String, exact: Boolean = true): TextView? {
