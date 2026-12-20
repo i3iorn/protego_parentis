@@ -66,7 +66,8 @@ class RequestStore(context: Context) {
     private fun read(): List<Request> =
         cache.get(prefs.getString(KEY_REQUESTS, null), ::decode)
 
-    private fun decode(raw: String?): List<Request> = decodeJsonArray(raw, ::fromJson)
+    private fun decode(raw: String?): List<Request> =
+        decodeJsonArray(raw) { json -> runCatching { fromJson(json) }.getOrNull() }
 
     private fun write(requests: List<Request>) {
         prefs.edit {
@@ -91,7 +92,7 @@ class RequestStore(context: Context) {
     private fun fromJson(json: JSONObject): Request? {
         val target = TargetJson.read(json) ?: return null
         val minutes = json.optLong(KEY_MINUTES, 0L)
-        if (minutes <= 0L) return null
+        if (minutes <= 0L || minutes > Int.MAX_VALUE.toLong()) return null
 
         val state = runCatching { RequestState.valueOf(json.optString(KEY_STATE)) }.getOrNull()
             ?: return null

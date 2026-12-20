@@ -80,7 +80,7 @@ class GrantStore(context: Context) {
 
     private fun all(): List<Grant> {
         val raw = prefs.getString(KEY_GRANTS, null) ?: return emptyList()
-        return decodeJsonArray(raw, ::fromJson)
+        return decodeJsonArray(raw) { json -> runCatching { fromJson(json) }.getOrNull() }
     }
 
     private fun write(grants: List<Grant>) {
@@ -99,7 +99,7 @@ class GrantStore(context: Context) {
 
     private fun fromJson(json: JSONObject): Grant? {
         val minutes = json.optLong(KEY_MINUTES, 0L)
-        if (minutes <= 0L) return null
+        if (minutes <= 0L || minutes > Int.MAX_VALUE.toLong()) return null
         val target = TargetJson.read(json) ?: return null
 
         val grantedAt = json.optLong(KEY_GRANTED_AT, 0L)

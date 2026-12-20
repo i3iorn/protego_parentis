@@ -97,4 +97,20 @@ class RequestStoreTest {
         val saved = store.all(now).first()
         assertNull(saved.autoApprovedBy)
     }
+
+    @Test
+    fun `a malformed minutes overflow is skipped and sibling requests survive`() {
+        val store = RequestStore(context)
+        store.save(approvedByRule())
+        val prefs = context.getSharedPreferences("requests", Context.MODE_PRIVATE)
+        val rows = org.json.JSONArray(prefs.getString("requests", "[]"))
+        val corrupt = org.json.JSONObject(rows.getJSONObject(0).toString())
+            .put("minutes", 4_294_967_296L)
+        rows.put(corrupt)
+        prefs.edit().putString("requests", rows.toString()).commit()
+
+        val decoded = store.all(now)
+        assertEquals(1, decoded.size)
+        assertEquals(RequestId("r1"), decoded.single().id)
+    }
 }
