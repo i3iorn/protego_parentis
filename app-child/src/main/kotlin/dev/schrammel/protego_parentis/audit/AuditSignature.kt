@@ -45,16 +45,24 @@ object AuditSignature {
     @Volatile
     private var mac: Mac? = null
 
-    /** The signature for [data], or null if the keystore refuses — see [SecretVault.seal] for why null, not an exception. */
+    /**
+     * The signature for [data], or null if the keystore refuses — see [SecretVault.seal] for why null, not an exception.
+     *
+     * The lock must cover [Mac.doFinal] as well as [Mac.init]: a [Mac] is
+     * stateful and not thread-safe, and [dev.schrammel.protego_parentis.audit.Audit.check]
+     * signs every stored entry on the caller's thread while the audit worker
+     * appends new entries. Sharing one live Mac between two concurrent doFinal
+     * calls throws "MAC not initialized" or corrupts a digest.
+     */
     fun sign(data: String): String? = runCatching {
-        val current = synchronized(LOCK) {
-            mac?.takeIf { it.algorithm == ALGORITHM } ?: Mac.getInstance(ALGORITHM)
+        synchronized(LOCK) {
+            val current = mac?.takeIf { it.algorithm == ALGORITHM } ?: Mac.getInstance(ALGORITHM)
                 .apply { init(key()) }.also { mac = it }
+            current
+                .doFinal(data.toByteArray(Charsets.UTF_8))
+                .joinToString("") { byte -> "%02x".format(byte) }
         }
-        current
-            .doFinal(data.toByteArray(Charsets.UTF_8))
-            .joinToString("") { byte -> "%02x".format(byte) }
-    }.onFailure { mac = null }.getOrNull()
+    }.onFailure { synchronized(LOCK) { mac = null } }.getOrNull()
 
     /** Whether the keystore is usable at all, so a caller can degrade rather than fail. */
     fun isAvailable(): Boolean = runCatching { key() }.isSuccess
