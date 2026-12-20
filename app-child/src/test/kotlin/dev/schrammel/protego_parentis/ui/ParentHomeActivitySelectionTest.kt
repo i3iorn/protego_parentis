@@ -13,6 +13,8 @@ import dev.schrammel.protego_parentis.sync.core.SyncRole
 import dev.schrammel.protego_parentis.sync.core.Vouch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +57,27 @@ class ParentHomeActivitySelectionTest {
             }
         }
         return null
+    }
+
+    @Test
+    fun `child chips expose selection to accessibility services`() {
+        val activity = Robolectric.buildActivity(ParentHomeActivity::class.java).setup().get()
+        val alice = requireNotNull(findChip(activity.window.decorView, "Alice"))
+        val bob = requireNotNull(findChip(activity.window.decorView, "Bob"))
+        assertTrue("the first child starts selected", alice.isSelected)
+        assertEquals(
+            activity.getString(dev.schrammel.protego_parentis.R.string.parent_child_chip_selected, "Alice"),
+            alice.contentDescription,
+        )
+        assertFalse(bob.isSelected)
+        assertEquals("Bob", bob.contentDescription)
+
+        bob.performClick()
+
+        val bobAfter = requireNotNull(findChip(activity.window.decorView, "Bob"))
+        val aliceAfter = requireNotNull(findChip(activity.window.decorView, "Alice"))
+        assertTrue(bobAfter.isSelected)
+        assertFalse(aliceAfter.isSelected)
     }
 
     @Test

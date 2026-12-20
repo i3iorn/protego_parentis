@@ -692,6 +692,7 @@
     <string name="parent_row_inbox_detail">Answer asks for more time</string>
     <string name="parent_row_rules">Rules</string>
     <string name="parent_row_rules_detail">The daily limit, bedtime, and rules for where or when they apply</string>
+    <string name="parent_child_chip_selected">%1$s, selected</string>
     <string name="parent_row_audit">History</string>
     <string name="parent_row_audit_detail">Everything that has changed, and who changed it</string>
     <string name="parent_row_sync">Family connection</string>

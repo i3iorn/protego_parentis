@@ -67,6 +67,7 @@ class ColorContrastTest {
         assertReadable(R.color.text_secondary, R.color.card, "text_secondary on card")
         assertReadable(R.color.on_brand, R.color.brand, "on_brand on brand")
         assertReadable(R.color.state_ok, R.color.card, "state_ok on card")
+        assertReadable(R.color.on_brand, R.color.state_ok, "on_brand on state_ok")
         assertReadable(R.color.state_warning, R.color.card, "state_warning on card")
         assertReadable(R.color.state_critical, R.color.card, "state_critical on card")
     }

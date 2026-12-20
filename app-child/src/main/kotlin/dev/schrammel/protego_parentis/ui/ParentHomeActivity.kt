@@ -256,13 +256,17 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             row.addView(
                 android.widget.Button(this).apply {
                     text = child.name
-                    textSize = 14f
+                    styleAs(R.style.TextAppearance_Dementor_Caption)
                     isAllCaps = false
                     val selected = child.id == selectedChildId
-                    setBackgroundColor(
-                        getColor(if (selected) R.color.state_ok else R.color.text_secondary),
-                    )
-                    setTextColor(getColor(R.color.text_primary))
+                    setBackgroundColor(getColor(if (selected) R.color.state_ok else R.color.card))
+                    setTextColor(getColor(if (selected) R.color.on_brand else R.color.text_primary))
+                    isSelected = selected
+                    contentDescription = if (selected) {
+                        getString(R.string.parent_child_chip_selected, child.name)
+                    } else {
+                        child.name
+                    }
                     layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
                         marginEnd = dimen(R.dimen.space_xs)
                     }

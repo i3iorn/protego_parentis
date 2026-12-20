@@ -681,6 +681,7 @@
     <string name="parent_row_inbox_detail">Svara på önskemål om mer tid</string>
     <string name="parent_row_rules">Regler</string>
     <string name="parent_row_rules_detail">Den dagliga gränsen, läggdags och regler för var eller när de gäller</string>
+    <string name="parent_child_chip_selected">%1$s, vald</string>
     <string name="parent_row_audit">Historik</string>
     <string name="parent_row_audit_detail">Allt som ändrats, och vem som ändrade det</string>
     <string name="parent_row_sync">Familjeanslutning</string>
