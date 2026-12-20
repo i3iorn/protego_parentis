@@ -121,6 +121,37 @@ class MessageFragmentsTest {
         assertNull(assembler.accept("F1:g:0:100000:aaa"))
     }
 
+    @Test
+    fun `an oversized fragment chunk is refused and never passed through`() {
+        val oversized = "F1:g:0:1:" + "a".repeat(MessageFragments.MAX_FRAGMENT_CHARS + 1)
+        val assembler = FragmentAssembler()
+
+        assertNull(MessageFragments.parse(oversized))
+        assertNull(assembler.accept(oversized))
+    }
+
+    @Test
+    fun `a group exceeding the total character budget is poisoned and dropped`() {
+        val assembler = FragmentAssembler()
+        val chunk = "x".repeat(MessageFragments.MAX_FRAGMENT_CHARS)
+
+        // Each piece is individually legal, but 9 × 64 KiB exceeds 512 KiB.
+        (0 until 9).forEach { index ->
+            val result = assembler.accept("F1:big:$index:9:$chunk")
+            assertNull(result)
+        }
+        // The over-budget group must be gone, so a fresh normal group can start.
+        assertNull(assembler.accept("F1:small:0:2:aa"))
+        assertEquals("aabb", assembler.accept("F1:small:1:2:bb"))
+    }
+
+    @Test
+    fun `a malformed fragment-shaped line is dropped instead of treated as an envelope`() {
+        val assembler = FragmentAssembler()
+
+        assertNull(assembler.accept("F1:g:notanumber:2:chunk"))
+    }
+
     // ---------- poisoning a racing slot (#249) ----------
 
     /**
