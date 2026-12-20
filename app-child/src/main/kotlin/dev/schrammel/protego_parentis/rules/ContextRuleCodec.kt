@@ -233,8 +233,10 @@ internal object ContextRuleCodec {
                 put(KEY_KIND, BUDGET)
                 // Clamped: an infinite duration is Long.MAX_VALUE minutes, which
                 // narrows to a negative Int on the way back in and would be
-                // rejected by WeeklyBudget, silently losing the rule.
-                put(KEY_MINUTES, effect.budget.default.inWholeMinutes.coerceIn(0L, MAX_MINUTES))
+                // rejected by WeeklyBudget, silently losing the rule. At least
+                // one minute, so a sub-minute budget never encodes as 0 (which
+                // would decode as an always-exhausted instant block).
+                put(KEY_MINUTES, effect.budget.default.inWholeMinutes.coerceIn(1L, MAX_MINUTES))
             }
         }
     }
@@ -244,9 +246,9 @@ internal object ContextRuleCodec {
         ALLOW -> RuleEffect.Allow
         ALWAYS_BLOCK -> RuleEffect.AlwaysBlock(hidden = json.optBoolean(KEY_HIDDEN, false))
         SAFETY_EXEMPT -> RuleEffect.SafetyExempt
-        BUDGET -> RuleEffect.SetBudget(
-            WeeklyBudget.flat(json.optLong(KEY_MINUTES, 0L).coerceIn(0L, MAX_MINUTES).toInt().minutes),
-        )
+        BUDGET -> json.optLong(KEY_MINUTES, -1L)
+            .takeIf { it in 1L..MAX_MINUTES }
+            ?.let { RuleEffect.SetBudget(WeeklyBudget.flat(it.toInt().minutes)) }
 
         else -> null
     }
