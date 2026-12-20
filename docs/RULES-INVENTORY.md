@@ -317,23 +317,25 @@ switch any of the 14 optional features off remotely, via
 were never really a Pending rule waiting to be reached; reclassified to Not a
 rule rather than left as backlog.
 
-## NotificationPreferences — `notifications` · 14 Local only, 7 not a rule
+## NotificationPreferences — `notifications` · 16 Local only, 8 not a rule
 
 Enum-backed on `NotificationKind`:
 
 `TIME_WARNING`, `REQUEST_ANSWERED`, `REQUEST_EXPIRED`, `BONUS_GRANTED`,
-`GOAL_EARNED`, `LOCATED`, `LOCKED`, `RULE_CHANGED`, `APP_DECIDED`,
-`REQUEST_RECEIVED`, `AUTO_APPROVED`, `NEW_APP`, `DEVICE_HEALTH`,
-`PLACE_TRANSITION`, `EMERGENCY`, `AUDIT_TAMPER`, `DEVICE_PENDING`,
-`DEVICE_ADDED`, `DEVICE_REMOVED`, `FAMILY_DISBANDED`, `CHAT_MESSAGE`
+`GOAL_EARNED`, `LOCATED`, `LOCKED`, `RULE_CHANGED`, `BLOCK_STARTED`,
+`APP_DECIDED`, `REQUEST_RECEIVED`, `AUTO_APPROVED`, `NEW_APP`,
+`DEVICE_HEALTH`, `PLACE_TRANSITION`, `EMERGENCY`, `AUDIT_TAMPER`,
+`DEVICE_PENDING`, `DEVICE_ADDED`, `DEVICE_REMOVED`, `FAMILY_DISBANDED`,
+`CHAT_MESSAGE`, `UPDATE_AVAILABLE`, `PIN_RECOVERY_REQUESTED`
 
 These govern what the *child* is told. Decided alongside #42: **stays
 local-only.** A parent silencing what the other side of the family is told
 about, from a distance, was weighed against the product's stated position
 that the child can see everything that applies to them, and the answer was no
-— each phone keeps deciding what it itself notifies about. The seven marked
+— each phone keeps deciding what it itself notifies about. The eight marked
 `optional = false` (`LOCATED`, `LOCKED`, `EMERGENCY`, `AUDIT_TAMPER`,
-`DEVICE_ADDED`, `DEVICE_REMOVED`, `FAMILY_DISBANDED`) were never a Pending
+`DEVICE_ADDED`, `DEVICE_REMOVED`, `FAMILY_DISBANDED`,
+`PIN_RECOVERY_REQUESTED`) were never a Pending
 rule either, for the same reason as `FeatureFlags`' three above: `setEnabled`
 always refuses them.
 
