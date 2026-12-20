@@ -45,6 +45,10 @@ PBKDF2_ITERATIONS = 1_200_000  # must match MessageCrypto.PBKDF2_ITERATIONS
 ENVELOPE_VERSION = 1
 NONCE_BYTES = 12
 FRAGMENT_PREFIX = "F1:"
+MAX_FRAGMENTS_PER_GROUP = 200
+MAX_PENDING_GROUPS = 50
+MAX_FRAGMENT_AGE_SECONDS = 300
+MAX_GROUP_ID_CHARS = 128
 COORDINATE_FIELDS = {"lat", "lon"}
 MAX_REACH_ATTEMPTS = 3  # transient getaddrinfo failures retry before failing
 RETRY_DELAY_SECONDS = 5
@@ -121,25 +125,46 @@ def parse_fragment(wire: str):
         index, total = int(parts[1]), int(parts[2])
     except ValueError:
         return None
-    if total <= 0 or not 0 <= index < total or not parts[3]:
+    if len(parts[0]) > MAX_GROUP_ID_CHARS:
+        return None
+    if total <= 0 or total > MAX_FRAGMENTS_PER_GROUP \
+            or not 0 <= index < total or not parts[3]:
         return None
     return parts[0], index, total, parts[3]
 
 
 class FragmentAssembler:
     """Buffers F1 fragments until a group completes; mirrors the app's rules
-    (a conflicting chunk poisons its group rather than winning)."""
+    (a conflicting chunk poisons its group rather than winning), including the
+    per-group fragment cap, pending-group cap and stale-group eviction."""
 
-    def __init__(self):
-        self._pending = {}  # group -> {"chunks": [...], "poisoned": bool}
+    def __init__(self, max_pending_groups=MAX_PENDING_GROUPS,
+                 max_age_seconds=MAX_FRAGMENT_AGE_SECONDS, now=None):
+        self._pending = {}  # group -> {"chunks": [...], "poisoned": bool, "started": float}
+        self._max_pending_groups = max_pending_groups
+        self._max_age_seconds = max_age_seconds
+        self._now = now or time.monotonic
+
+    def _evict_stale(self):
+        cutoff = self._now() - self._max_age_seconds
+        stale = [group for group, entry in self._pending.items()
+                 if entry["started"] < cutoff]
+        for group in stale:
+            del self._pending[group]
 
     def accept(self, wire: str):
         fragment = parse_fragment(wire)
         if fragment is None:
             return wire
+        self._evict_stale()
         group, index, total, chunk = fragment
-        entry = self._pending.setdefault(
-            group, {"chunks": [None] * total, "poisoned": False})
+        entry = self._pending.get(group)
+        if entry is None:
+            if len(self._pending) >= self._max_pending_groups:
+                return None
+            entry = {"chunks": [None] * total, "poisoned": False,
+                     "started": self._now()}
+            self._pending[group] = entry
         if len(entry["chunks"]) != total:
             del self._pending[group]
             return None

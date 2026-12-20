@@ -61,8 +61,31 @@ class FragmentTests(unittest.TestCase):
 
     def test_malformed_fragments_are_not_fragments(self):
         for wire in ("F1:", "F1:g:x:2:ab", "F1:g:0:0:ab", "F1:g:5:2:ab",
-                     "F1:g:0:2:"):
+                     "F1:g:0:2:", "F1:g:0:1000000000:ab",
+                     "F1:" + "g" * 129 + ":0:2:ab"):
             self.assertIsNone(sync_monitor.parse_fragment(wire), wire)
+
+    def test_huge_total_allocates_nothing(self):
+        assembler = sync_monitor.FragmentAssembler()
+        # Malformed fragments pass through as plain wires (same as the app), but
+        # must not create a pending group or allocate total slots.
+        assembler.accept("F1:g:0:1000000000:x")
+        self.assertEqual(assembler.pending_groups(), 0)
+
+    def test_pending_groups_are_capped(self):
+        assembler = sync_monitor.FragmentAssembler()
+        for i in range(sync_monitor.MAX_PENDING_GROUPS + 10):
+            assembler.accept(f"F1:g{i}:0:2:a")
+        self.assertEqual(assembler.pending_groups(),
+                         sync_monitor.MAX_PENDING_GROUPS)
+
+    def test_stale_groups_are_evicted(self):
+        now = [0.0]
+        assembler = sync_monitor.FragmentAssembler(now=lambda: now[0])
+        self.assertIsNone(assembler.accept("F1:old:0:2:a"))
+        now[0] = sync_monitor.MAX_FRAGMENT_AGE_SECONDS + 1
+        self.assertIsNone(assembler.accept("F1:fresh:0:2:b"))
+        self.assertEqual(assembler.pending_groups(), 1)
 
 
 class DecryptTests(unittest.TestCase):
