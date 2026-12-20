@@ -33,10 +33,11 @@ without a phone.
 
 ## Building
 
-Needs a **JDK 21 or newer** on the path — nothing here requires more than that,
-and every module compiles to JVM 11 bytecode against the Java 11 API regardless
-of which JDK you build with, so a newer one cannot quietly introduce a call that
-only exists off-device.
+Needs a **JDK 21 or newer** on the path — nothing here requires more than that.
+Every module compiles to JVM 11 bytecode; the four `core-*` modules also pass
+`-Xjdk-release=11` so their API surface is pinned to Java 11, while the Android
+modules set source/target compatibility to 11 and compile against the Android
+SDK's API surface.
 
 ```bash
 ./gradlew assembleDebug
@@ -410,10 +411,14 @@ To add one:
 
 1. Add a `<locale>` line to `res/xml/locales_config.xml`.
 2. Add `res/values-xx/strings.xml`.
+3. Add the language tag to `localeFilters` in `app-child/build.gradle.kts`
+   (currently `en`, `sv`).
 
 Nothing in Kotlin changes — the picker reads the supported list back at runtime
-and names each language in itself. Lint treats a missing translation as a build
-error, so a half-finished language cannot ship by accident.
+and names each language in itself. All three places must agree; forgetting
+`localeFilters` silently strips the language from the packaged app. Lint treats
+a missing translation as a build error, so a half-finished language cannot ship
+by accident.
 
 ## Where the configuration lives
 
