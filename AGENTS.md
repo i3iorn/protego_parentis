@@ -208,13 +208,16 @@ example above has to change in step with `versionName`.
 
 ## CI
 
-Two read-only workflows on every push and PR: `.github/workflows/test.yml`
+Two read-only workflows — `.github/workflows/test.yml`
 (`./gradlew test --stacktrace`, plus a Kover coverage report — report-only,
 nothing fails on a number) and `.github/workflows/lint.yml`
-(`./gradlew lint --stacktrace`). Neither assembles a release build; the split
-exists because a full `./gradlew build` on every push burned through Actions
-spending. Only `.github/workflows/release.yml` assembles a release, on a `v*`
-tag push, and it also holds the 16 KB native-library-alignment check.
+(`./gradlew lint --stacktrace`) — run on pushes to `main` and on pull requests.
+`.github/workflows/pre-release.yml` owns the `dev` branch: pull requests into
+`dev` run the verify job (tests, lint, debug build), and every push to `dev`
+builds and signs the release APK, runs tests and lint, and publishes a GitHub
+pre-release named after the dev version. Only `.github/workflows/release.yml`
+assembles a stable release, on a `v*` tag push, and it also holds the 16 KB
+native-library-alignment check.
 
 ## Releasing (context, not a PR concern)
 

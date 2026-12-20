@@ -213,6 +213,21 @@ again short of uninstalling and re-provisioning it from scratch.
   the REST API, so there is no rate limit regardless of how many family
   phones check.
 
+### Pre-releases from dev
+
+`.github/workflows/pre-release.yml` owns the `dev` branch; `test.yml` and
+`lint.yml` do not trigger on `dev` pushes:
+
+- A pull request into `dev` runs only the verify job:
+  `./gradlew test lint :app-child:assembleDebug`.
+- A push to `dev` runs `./gradlew build` (tests, lint and the signed release
+  APK) and publishes a GitHub **pre-release** tagged
+  `dev-<versionName>-<run>-<sha>` with `app-child-release.apk` and `update.json`
+  attached. It reuses the current `versionCode` and is marked `--prerelease`, so
+  GitHub's `/releases/latest` and the app's stable updater ignore it.
+- Obtainium skips pre-releases by default; enable *Include pre-releases* for
+  this app if you want to follow the `dev` channel.
+
 ### One-time setup
 
 1. Do step 1 above if you have not already — the same keystore signs both the
@@ -275,9 +290,11 @@ https://github.com/i3iorn/protego_parentis
 ```
 
 That is all. Obtainium finds each release by itself, shows the release notes
-as the changelog, and updates from it. A personal access token is only needed
-if GitHub's unauthenticated rate limit becomes a problem, which it does for
-people tracking a lot of apps.
+as the changelog, and updates from it. By default it ignores pre-releases, so
+the stable `v*` releases are what it sees unless you enable *Include
+pre-releases*. A personal access token is only needed if GitHub's
+unauthenticated rate limit becomes a problem, which it does for people tracking
+a lot of apps.
 
 ### What the release workflow does for Obtainium's sake
 

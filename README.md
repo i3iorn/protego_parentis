@@ -61,11 +61,13 @@ Run everything — unit tests plus Android lint:
 ./gradlew test lint
 ```
 
-Those two run separately on every push and pull request — see
-`.github/workflows/test.yml`/`.github/workflows/lint.yml`. CI does not
-assemble a release build on every push; that only happens in
-`.github/workflows/release.yml`, deliberately, on a tag push. Assembling and
-signing a release build the rest of the time is something a person does, per
+Those two run on pushes to `main` and on pull requests — see
+`.github/workflows/test.yml`/`.github/workflows/lint.yml`. The `dev` branch is
+owned by `.github/workflows/pre-release.yml`: a pull request into `dev` runs
+the verify job (tests, lint and a debug build), and every push to `dev` runs the
+full release build, signs an APK and publishes a GitHub pre-release named after
+the dev version. Stable releases still come only from
+`.github/workflows/release.yml`, deliberately, on a tag push; see
 `docs/RELEASING.md`.
 
 In Android Studio, select the **app-child** run configuration. If it is missing,
