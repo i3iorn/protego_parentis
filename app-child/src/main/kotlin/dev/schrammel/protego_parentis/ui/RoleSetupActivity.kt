@@ -150,9 +150,10 @@ class RoleSetupActivity : DementorActivity() {
         }
         // Safe only because choose() has no path here that skips the PIN screen.
         // Whoever reached this line either just created the PIN or just entered
-        // it; without that guarantee this line would be handing an unlocked parent
-        // session to anybody holding a half-configured phone.
-        ParentSession.unlock()
+        // it; a parent's onboarding stays unlocked to continue setup, while
+        // choosing the child role must not leave a parent session on the phone
+        // that is about to become the managed one.
+        if (role == DeviceRole.CHILD) ParentSession.lock() else ParentSession.unlock()
 
         // Both roles are asked to join a family, and both are asked here rather
         // than left to find the screen later. A phone that is not in a family is

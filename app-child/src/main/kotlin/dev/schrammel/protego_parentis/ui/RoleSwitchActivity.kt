@@ -9,6 +9,7 @@ import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.security.DeviceRole
+import dev.schrammel.protego_parentis.security.ParentSession
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.ParentPollWorker
 import dev.schrammel.protego_parentis.sync.RealtimeSyncService
@@ -79,6 +80,9 @@ class RoleSwitchActivity : ParentGatedActivity() {
                 before = DeviceRole.PARENT.name,
                 after = DeviceRole.CHILD.name,
             )
+            // The phone is about to become the managed one; an unlocked parent
+            // session must not travel into child mode for its five-minute window.
+            ParentSession.lock()
             startActivity(
                 Intent(this, HomeActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK),
