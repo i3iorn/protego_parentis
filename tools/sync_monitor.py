@@ -15,8 +15,9 @@ Without --passphrase it stays in metadata mode: one line per envelope with
 time and size, and nothing decrypted. With a passphrase it shows message
 type and sender name; field *values* stay hidden unless --show-fields is
 given, and coordinates (lat/lon) stay hidden unless --show-coordinates is
-given too. Secrets come from --*-file or the environment, never required
-flags.
+given too. Secrets come from --*-file, the environment, or an interactive
+password prompt; command-line secret flags are intentionally not accepted so
+they cannot leak through shell history or process listings.
 
 Signatures are NOT verified here — the split at the NUL separator is only
 used to reach the readable body. Phones verify ECDSA signatures against the
@@ -323,8 +324,8 @@ class Monitor:
         return head
 
 
-def _secret(args, flag_value, file_value, env_name, prompt):
-    value = flag_value or os.environ.get(env_name)
+def _secret(file_value, env_name, prompt):
+    value = os.environ.get(env_name)
     if not value and file_value:
         with open(file_value, "r", encoding="utf-8") as handle:
             value = handle.read().strip()
@@ -334,15 +335,17 @@ def _secret(args, flag_value, file_value, env_name, prompt):
     return value
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def build_parser():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--topic", required=True, help="family sync topic")
     parser.add_argument("--user",
                         help="ntfy username (omit for anonymous/public topics)")
-    parser.add_argument("--password", help="ntfy password or token (tk_...)")
-    parser.add_argument("--password-file", help="file holding it")
-    parser.add_argument("--passphrase", help="family passphrase (enables decrypt)")
-    parser.add_argument("--passphrase-file", help="file holding the passphrase")
+    parser.add_argument("--password-file",
+                        help="file holding the ntfy password/token, or set "
+                             "NTFY_PASSWORD (never pass it on the command line)")
+    parser.add_argument("--passphrase-file",
+                        help="file holding the family passphrase, or set "
+                             "PROTEGO_PASSPHRASE (never pass it on the command line)")
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--since", default="7200", help="poll window, seconds")
     parser.add_argument("--once", action="store_true", help="poll once and exit")
@@ -353,12 +356,16 @@ def main() -> int:
                         help="also show lat/lon field values")
     parser.add_argument("--json", action="store_true",
                         help="one JSON object per envelope")
-    args = parser.parse_args()
+    return parser
 
-    password = _secret(args, args.password, args.password_file,
+
+def main() -> int:
+    args = build_parser().parse_args()
+
+    password = _secret(args.password_file,
                        "NTFY_PASSWORD",
                        "ntfy password/token: " if args.user else None)
-    passphrase = _secret(args, args.passphrase, args.passphrase_file,
+    passphrase = _secret(args.passphrase_file,
                          "PROTEGO_PASSPHRASE", None)
     key = None
     if passphrase:

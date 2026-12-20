@@ -88,6 +88,27 @@ class FragmentTests(unittest.TestCase):
         self.assertEqual(assembler.pending_groups(), 1)
 
 
+class SecretTests(unittest.TestCase):
+    def test_password_and_passphrase_flags_are_not_accepted(self):
+        parser = sync_monitor.build_parser()
+        for flag in ("--password", "--passphrase"):
+            with self.assertRaises(SystemExit) as caught:
+                parser.parse_args(["--topic", TOPIC, flag, "secret"])
+            self.assertNotEqual(caught.exception.code, 0)
+
+    def test_secret_prefers_env_over_file(self):
+        with open("/tmp/sync-monitor-test-secret", "w", encoding="utf-8") as handle:
+            handle.write("from-file")
+        try:
+            os.environ["NTFY_PASSWORD"] = "from-env"
+            self.assertEqual(
+                sync_monitor._secret("/tmp/sync-monitor-test-secret", "NTFY_PASSWORD", None),
+                "from-env")
+        finally:
+            os.environ.pop("NTFY_PASSWORD", None)
+            os.unlink("/tmp/sync-monitor-test-secret")
+
+
 class DecryptTests(unittest.TestCase):
     def test_pinned_vector_opens(self):
         key = sync_monitor.derive_key(PASSPHRASE, TOPIC)
