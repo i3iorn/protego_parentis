@@ -83,6 +83,20 @@ class EnforcementCoordinatorTest {
     }
 
     @Test
+    fun `a throwing usage collector skips enforcement instead of unsuspending apps`() {
+        grantUsageAccess()
+        val port = FakeDevicePolicyPort(owner = true)
+        val coordinator = EnforcementCoordinator(
+            context,
+            port = port,
+            readUsage = { _, _ -> error("usage stats exploded") },
+        )
+
+        assertNull(coordinator.evaluate())
+        assertTrue("a failed usage read must not reconcile DPM state", port.suspendedCalls.isEmpty())
+    }
+
+    @Test
     fun `evaluate reconciles through the port when the device is device owner`() {
         grantUsageAccess()
         val port = FakeDevicePolicyPort(owner = true)
@@ -122,11 +136,15 @@ class EnforcementCoordinatorTest {
     private class FakeDevicePolicyPort(var owner: Boolean) : DevicePolicyPort {
         private var supportMessages = SupportMessages(short = null, long = null)
         private var networkLogging = false
+        val suspendedCalls = mutableListOf<Pair<Set<PackageName>, Boolean>>()
 
         override fun isDeviceOwner(): Boolean = owner
         override fun currentlySuspended(): Set<PackageName> = emptySet()
         override fun currentlyHidden(): Set<PackageName> = emptySet()
-        override fun setSuspended(packages: Set<PackageName>, suspended: Boolean): Set<PackageName> = emptySet()
+        override fun setSuspended(packages: Set<PackageName>, suspended: Boolean): Set<PackageName> {
+            suspendedCalls += packages to suspended
+            return emptySet()
+        }
         override fun setHidden(pkg: PackageName, hidden: Boolean): Boolean = true
         override fun currentUserRestrictions(): Set<String> = emptySet()
         override fun addUserRestriction(key: String) = Unit

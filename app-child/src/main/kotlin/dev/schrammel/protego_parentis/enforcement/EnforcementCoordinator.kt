@@ -15,7 +15,6 @@ import dev.schrammel.protego_parentis.model.Enforcement
 import dev.schrammel.protego_parentis.model.PackageName
 import dev.schrammel.protego_parentis.model.Policy
 import dev.schrammel.protego_parentis.model.UsageSnapshot
-import dev.schrammel.protego_parentis.policy.PolicyClock
 import dev.schrammel.protego_parentis.policy.PolicyEngine
 import dev.schrammel.protego_parentis.policy.reconcile.DeviceLocker
 import dev.schrammel.protego_parentis.policy.reconcile.DevicePolicyPort
@@ -68,6 +67,9 @@ class EnforcementCoordinator(
     context: Context,
     private val port: DevicePolicyPort = AndroidDevicePolicyPort(context.applicationContext),
     private val collector: UsageCollector = UsageCollector(context.applicationContext),
+    private val readUsage: (Policy, Instant) -> CollectedUsage = { policy, now ->
+        collector.collect(policy, now)
+    },
     private val store: LocalPolicyStore = LocalPolicyStore(context.applicationContext),
     private val grants: GrantStore = GrantStore(context.applicationContext),
     private val history: UsageHistoryStore = UsageHistoryStore(context.applicationContext),
@@ -168,22 +170,17 @@ class EnforcementCoordinator(
                 Diagnostics.record(appContext, DiagnosticEvent.HISTORY_FAILED)
             }
 
-        // UsageStatsManager can throw on some OEM builds. A failed read must not
-        // take enforcement with it: fall back to an empty day, which enforces
-        // nothing rather than enforcing something wrong.
-        val usage = runCatching { collector.collect(policy, now) }
-            .onFailure {
-                Log.w(TAG, "Usage read failed; treating today as unmeasured", it)
-                Diagnostics.record(appContext, DiagnosticEvent.USAGE_READ_FAILED)
-            }
-            .getOrElse {
-                CollectedUsage(
-                    snapshot = UsageSnapshot.empty(
-                        PolicyClock.policyDay(now, policy.timeZone, policy.dayBoundaryHour),
-                    ),
-                    foregroundPackage = null,
-                )
-            }
+        // UsageStatsManager can throw on some OEM builds. A failed read used to
+        // fall back to an empty day, which made the reconciler lift every
+        // suspension it had applied — fail-open. Return null instead, the same
+        // "nothing measured, change nothing" result as missing usage access.
+        val usage = try {
+            readUsage(policy, now)
+        } catch (failure: Throwable) {
+            Log.w(TAG, "Usage read failed; skipping this enforcement pass", failure)
+            Diagnostics.record(appContext, DiagnosticEvent.USAGE_READ_FAILED)
+            return null
+        }
         val installed = installedApps.launchable().map { it.pkg }.toSet()
 
         // Resolved here and nowhere else: the engine receives place ids, never a
