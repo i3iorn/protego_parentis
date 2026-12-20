@@ -393,7 +393,7 @@
         <!-- Day detail screen opened from the weekly view -->
         <activity android:windowSoftInputMode="adjustResize"
             android:name=".ui.DayDetailActivity"
-            android:exported="true" />
+            android:exported="false" />
 
         <!--
           excludeFromRecents so the PIN screen cannot be skipped by resuming the
