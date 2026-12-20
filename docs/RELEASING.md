@@ -227,6 +227,8 @@ again short of uninstalling and re-provisioning it from scratch.
   GitHub's `/releases/latest` and the app's stable updater ignore it.
 - Obtainium skips pre-releases by default; enable *Include pre-releases* for
   this app if you want to follow the `dev` channel.
+- Only the newest 10 `dev-*` pre-releases are kept; after each publish the
+  workflow deletes older pre-releases and their tags.
 
 ### One-time setup
 
