@@ -85,23 +85,21 @@ class RuleDestinationsTest {
 
         RulesEntry.launchControl(activity, HomeDestination.PLACES)
 
-        assertEquals(
-            PlacesActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity?.component?.className,
-        )
+        val sent = shadowOf(activity).nextStartedActivity
+        assertEquals(PlacesActivity::class.java.name, sent?.component?.className)
+        assertEquals("local mode must not attach a child target", null, sent?.getStringExtra("ruleTargetChildId"))
     }
 
     @Test
-    fun `editing a child's rules remotely, places opens place management directly`() {
+    fun `editing a child's rules remotely, places opens place management for that child`() {
         RoleStore(context).choose(DeviceRole.PARENT)
         enrolChild("CHILD1")
 
         RulesEntry.launchControl(activity, HomeDestination.PLACES)
 
-        assertEquals(
-            PlacesActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity?.component?.className,
-        )
+        val sent = shadowOf(activity).nextStartedActivity
+        assertEquals(PlacesActivity::class.java.name, sent?.component?.className)
+        assertEquals("CHILD1", sent?.getStringExtra("ruleTargetChildId"))
     }
 
     @Test
