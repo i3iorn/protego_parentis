@@ -689,6 +689,7 @@
 
     <string name="parent_bonus_title">Skicka extratid</string>
     <string name="parent_bonus_body">Extra minuter för i dag, utöver den dagliga gränsen. De försvinner klockan 04 och ändrar inte reglerna.</string>
+    <string name="parent_bonus_recipient">Till %1$s</string>
     <string name="parent_bonus_note">Det här gäller hela telefonen. Gränser för en enskild app eller kategori kan bara fyllas på från telefonen själv, som är den enda som vet vad som är installerat.</string>
     <plurals name="parent_bonus_sent">
         <item quantity="one">Skickat: %1$d extra minut.</item>

@@ -700,6 +700,7 @@
 
     <string name="parent_bonus_title">Send extra time</string>
     <string name="parent_bonus_body">Extra minutes for today, on top of the daily limit. It expires at 4am and does not change the rules.</string>
+    <string name="parent_bonus_recipient">For %1$s</string>
     <string name="parent_bonus_note">This adds to the whole device. Limits on a single app or category can only be topped up from the phone itself, which is the only place that knows what is installed.</string>
     <plurals name="parent_bonus_sent">
         <item quantity="one">Sent: %1$d extra minute.</item>

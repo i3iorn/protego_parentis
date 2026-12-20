@@ -190,6 +190,9 @@ class BonusActivity : ParentGatedActivity() {
         }
 
         column.addView(bodyText(getString(R.string.parent_bonus_body)))
+        targetChild
+            ?.let { id -> RosterStore(this).children().firstOrNull { it.id == id }?.name }
+            ?.let { name -> column.addView(subtitleText(getString(R.string.parent_bonus_recipient, name))) }
         column.addView(amountRow { minutes -> send(minutes) })
         column.addView(captionText(getString(R.string.parent_bonus_note)))
         return column
