@@ -19,10 +19,11 @@ import java.time.Instant
 /**
  * Where the browsing went (WF-3).
  *
- * Not PIN-gated, and that is deliberate — this is the most intimate thing the app
- * records, so the person it is about sees it without asking anyone. The same
- * reasoning as the shared history: a record only the parent can read is
- * surveillance, and the same record both can read is an account.
+ * The history stays readable without the PIN — this is the most intimate thing
+ * the app records, so the person it is about sees it without asking anyone.
+ * Changing logging or erasing the history is a parent decision, though: those
+ * controls only render when [canEdit], with the same unlock banner the other
+ * read-only rule screens use.
  */
 class WebActivityActivity : ParentGatedActivity() {
     override val showsBackButton = true
@@ -49,55 +50,54 @@ class WebActivityActivity : ParentGatedActivity() {
         showColumn(column)
     }
 
-    override fun onResume() {
-        super.onResume()
-        render()
-    }
-
     private fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.web_activity_title)))
         column.addView(bodyText(getString(R.string.web_activity_intro)))
 
-        column.addView(
-            CheckBox(this).apply {
-                setText(R.string.web_activity_enable)
-                isChecked = settings.countVisits
-                // Guards against the programmatic isChecked = true below
-                // re-entering this same listener while putting the box back.
-                var reverting = false
-                setOnCheckedChangeListener { box, wanted ->
-                    if (reverting) {
-                        reverting = false
-                        return@setOnCheckedChangeListener
-                    }
-                    if (!wanted) {
-                        // Unchecking this reads as "pause logging for now," but it
-                        // also permanently erases every visit recorded so far —
-                        // a bigger, more silent failure mode than the confirmed
-                        // actions elsewhere in this app (e.g. revoking a device).
-                        // Put the box back until the parent actually confirms.
-                        reverting = true
-                        box.isChecked = true
-                        confirmDialog(
-                            R.string.web_activity_clear_title,
-                            R.string.web_activity_clear_body,
-                            R.string.web_activity_clear_confirm,
-                        ) {
-                            settings.countVisits = false
-                            store.clear()
-                            recordLoggingChange(false)
-                            reverting = true
-                            box.isChecked = false
+        if (!canEdit) {
+            column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
+        } else {
+            column.addView(
+                CheckBox(this).apply {
+                    setText(R.string.web_activity_enable)
+                    isChecked = settings.countVisits
+                    // Guards against the programmatic isChecked = true below
+                    // re-entering this same listener while putting the box back.
+                    var reverting = false
+                    setOnCheckedChangeListener { box, wanted ->
+                        if (reverting) {
+                            reverting = false
+                            return@setOnCheckedChangeListener
                         }
-                        return@setOnCheckedChangeListener
+                        if (!wanted) {
+                            // Unchecking this reads as "pause logging for now," but it
+                            // also permanently erases every visit recorded so far —
+                            // a bigger, more silent failure mode than the confirmed
+                            // actions elsewhere in this app (e.g. revoking a device).
+                            // Put the box back until the parent actually confirms.
+                            reverting = true
+                            box.isChecked = true
+                            confirmDialog(
+                                R.string.web_activity_clear_title,
+                                R.string.web_activity_clear_body,
+                                R.string.web_activity_clear_confirm,
+                            ) {
+                                settings.countVisits = false
+                                store.clear()
+                                recordLoggingChange(false)
+                                reverting = true
+                                box.isChecked = false
+                            }
+                            return@setOnCheckedChangeListener
+                        }
+                        settings.countVisits = true
+                        recordLoggingChange(true)
                     }
-                    settings.countVisits = true
-                    recordLoggingChange(true)
-                }
-            },
-        )
-        column.addView(captionText(getString(R.string.web_activity_enable_hint)))
+                },
+            )
+            column.addView(captionText(getString(R.string.web_activity_enable_hint)))
+        }
 
         // The same policy day the budget resets on, not real midnight — a family
         // with a day-boundary hour set would otherwise see this list clear four
