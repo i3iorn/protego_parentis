@@ -39,6 +39,9 @@ import dev.schrammel.protego_parentis.usage.InstalledApps
  */
 class BlockedAppsActivity : DementorActivity() {
 
+    /** A sub-screen of the dashboard and block notifications, so it offers a way back. */
+    override val showsBackButton = true
+
     private lateinit var installedApps: InstalledApps
     private lateinit var column: LinearLayout
     private lateinit var list: LinearLayout

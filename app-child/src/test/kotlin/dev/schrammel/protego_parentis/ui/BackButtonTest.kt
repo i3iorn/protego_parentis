@@ -86,6 +86,41 @@ class BackButtonTest {
     }
 
     @Test
+    fun `the local inbox screen offers a way back`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val activity = build(InboxActivity::class.java)
+
+        assertTrue(hasBackRow(activity))
+    }
+
+    @Test
+    fun `the places screen offers a way back`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val activity = build(PlacesActivity::class.java)
+
+        assertTrue(hasBackRow(activity))
+    }
+
+    @Test
+    fun `the app picker offers a way back`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val activity = Robolectric.buildActivity(
+            AppPickerActivity::class.java,
+            AppPickerActivity.intent(context, "Pick apps", emptyList()),
+        ).setup().get()
+
+        assertTrue(hasBackRow(activity))
+    }
+
+    @Test
+    fun `the blocked apps sub-screen offers a way back`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val activity = build(BlockedAppsActivity::class.java)
+
+        assertTrue(hasBackRow(activity))
+    }
+
+    @Test
     fun `the chat screen offers a way back even though it lays out its own root`() {
         // The chat composer has to stay pinned to the bottom, so this screen
         // cannot use the scrolling column the other screens build on, and its

@@ -114,12 +114,7 @@ class InboxActivity : ParentGatedActivity() {
 
     private fun renderLocal() {
         column.removeAllViews()
-        column.addView(
-            TextView(this).apply {
-                setText(R.string.inbox_title)
-                styleAs(R.style.TextAppearance_Dementor_Title)
-            },
-        )
+        column.addView(screenTitle(getString(R.string.inbox_title)))
 
         Background.load(
             this,

@@ -43,13 +43,7 @@ class AppPickerActivity : ParentGatedActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
 
         content = contentColumn()
-        content.addView(
-            TextView(this).apply {
-                text = title
-                styleAs(R.style.TextAppearance_Dementor_Headline)
-                setPadding(0, 0, 0, dimen(R.dimen.space_md))
-            },
-        )
+        content.addView(screenTitle(title))
         content.addView(searchField(hint = getString(R.string.app_search_hint)) { query = it; renderRows() })
         content.addView(rows)
         showColumn(content)
