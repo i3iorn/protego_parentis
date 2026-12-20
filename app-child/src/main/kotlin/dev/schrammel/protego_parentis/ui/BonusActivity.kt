@@ -116,11 +116,11 @@ class BonusActivity : ParentGatedActivity() {
             },
         )
 
-        content.addView(heading(getString(R.string.bonus_device_header), 20f))
+        content.addView(subHeading(getString(R.string.bonus_device_header), R.style.TextAppearance_Dementor_Subtitle))
         content.addView(amountRow { minutes -> grant(GrantTarget.Device, minutes) })
 
         val categories = store.categories
-        content.addView(heading(getString(R.string.bonus_category_header), 20f))
+        content.addView(subHeading(getString(R.string.bonus_category_header), R.style.TextAppearance_Dementor_Subtitle))
         if (categories.isEmpty()) {
             content.addView(captionText(getString(R.string.bonus_no_categories)))
         } else {
@@ -270,12 +270,6 @@ class BonusActivity : ParentGatedActivity() {
     /** See `res/values/config.xml`. */
     private fun bonusOptions(): List<Int> =
         resources.getIntArray(R.array.bonus_minute_options).toList()
-
-    private fun heading(text: String, size: Float) = TextView(this).apply {
-        this.text = text
-        textSize = size
-        setPadding(0, dimen(R.dimen.space_xl), 0, dimen(R.dimen.space_xs))
-    }
 
     companion object {
         /** The managed phone a parent picked this grant for; absent means "this phone" or "the only child". */
