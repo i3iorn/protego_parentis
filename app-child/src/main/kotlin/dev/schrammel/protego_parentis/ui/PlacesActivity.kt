@@ -91,6 +91,7 @@ class PlacesActivity : RuleScopedActivity() {
         column.addView(bodyText(getString(R.string.places_alerts_hint)))
         column.addView(
             CheckBox(this).apply {
+                tag = TAG_ARRIVALS_TOGGLE
                 setText(R.string.places_alerts_enable)
                 isChecked = settings.announceArrivals
                 isEnabled = canEdit
@@ -474,6 +475,9 @@ class PlacesActivity : RuleScopedActivity() {
         private const val REQUEST_LOCATION = 12
         private const val DEFAULT_RADIUS_METRES = 150
         private const val MAX_RADIUS_METRES = 5000
+
+        /** Stable tag so tests address the arrivals toggle by role, not label. */
+        internal const val TAG_ARRIVALS_TOGGLE = "places_arrivals_toggle"
 
         fun intent(context: Context, childId: DeviceId? = null) =
             RuleTargets.putExtra(Intent(context, PlacesActivity::class.java), childId)

@@ -31,6 +31,23 @@ object Background {
         Thread(runnable, "dementor-background").apply { isDaemon = true }
     }
 
+    private val workerDispatcher: (Runnable) -> Unit = { runnable -> worker.execute(runnable) }
+
+    /**
+     * How queued work is dispatched. Internal so a Robolectric test can swap
+     * in a direct dispatcher and idle the main looper instead of polling with
+     * Thread.sleep; production always uses [workerDispatcher].
+     */
+    internal var dispatcher: (Runnable) -> Unit = workerDispatcher
+
+    internal fun useDirectDispatcherForTests() {
+        dispatcher = { runnable -> runnable.run() }
+    }
+
+    internal fun restoreDispatcherForTests() {
+        dispatcher = workerDispatcher
+    }
+
     private val main = Handler(Looper.getMainLooper())
 
     /**
@@ -52,7 +69,7 @@ object Background {
          */
         onError: (Throwable) -> Unit = {},
     ) {
-        worker.execute {
+        dispatcher(Runnable {
             val result = runCatching(work)
             main.post {
                 if (activity.isFinishing || activity.isDestroyed) return@post
@@ -69,6 +86,6 @@ object Background {
                         Diagnostics.record(activity, DiagnosticEvent.SCREEN_LOAD_FAILED)
                     }
             }
-        }
+        })
     }
 }

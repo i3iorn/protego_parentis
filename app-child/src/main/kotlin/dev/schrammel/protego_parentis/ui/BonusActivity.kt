@@ -117,7 +117,9 @@ class BonusActivity : ParentGatedActivity() {
         )
 
         content.addView(subHeading(getString(R.string.bonus_device_header), R.style.TextAppearance_Dementor_Subtitle))
-        content.addView(amountRow { minutes -> grant(GrantTarget.Device, minutes) })
+        content.addView(
+            amountRow(TAG_DEVICE) { minutes -> grant(GrantTarget.Device, minutes) },
+        )
 
         val categories = store.categories
         content.addView(subHeading(getString(R.string.bonus_category_header), R.style.TextAppearance_Dementor_Subtitle))
@@ -133,7 +135,7 @@ class BonusActivity : ParentGatedActivity() {
                     },
                 )
                 content.addView(
-                    amountRow { minutes ->
+                    amountRow("$TAG_CATEGORY${category.id}") { minutes ->
                         grant(GrantTarget.Category(CategoryId(category.id)), minutes)
                     },
                 )
@@ -193,7 +195,7 @@ class BonusActivity : ParentGatedActivity() {
         targetChild
             ?.let { id -> RosterStore(this).children().firstOrNull { it.id == id }?.name }
             ?.let { name -> column.addView(subtitleText(getString(R.string.parent_bonus_recipient, name))) }
-        column.addView(amountRow { minutes -> send(minutes) })
+        column.addView(amountRow(TAG_DEVICE) { minutes -> send(minutes) })
         column.addView(captionText(getString(R.string.parent_bonus_note)))
         return column
     }
@@ -252,7 +254,7 @@ class BonusActivity : ParentGatedActivity() {
         return last == null || now - last >= GRANT_DEBOUNCE_MS
     }
 
-    private fun amountRow(onPick: (Int) -> Unit): LinearLayout =
+    private fun amountRow(targetTag: String, onPick: (Int) -> Unit): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -262,6 +264,7 @@ class BonusActivity : ParentGatedActivity() {
                 addView(
                     Button(context).apply {
                         text = getString(R.string.bonus_add_minutes, minutes)
+                        tag = "$targetTag:$minutes"
                         layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
                             .apply { marginEnd = dimen(R.dimen.space_xs) }
                         setOnClickListener { onPick(minutes) }
@@ -277,6 +280,10 @@ class BonusActivity : ParentGatedActivity() {
     companion object {
         /** The managed phone a parent picked this grant for; absent means "this phone" or "the only child". */
         internal const val EXTRA_TARGET_CHILD = "bonusTargetChild"
+
+        /** Stable tags so tests address a grant row by its target, not construction order. */
+        internal const val TAG_DEVICE = "bonus:device"
+        internal const val TAG_CATEGORY = "bonus:category:"
 
         fun intent(context: Context, childId: DeviceId? = null) =
             Intent(context, BonusActivity::class.java).apply {

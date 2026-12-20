@@ -204,13 +204,7 @@ class AppControlActivityRequestListButtonTest {
 
     /** Mirrors [AppPickerActivityTest.awaitRow] — see its doc comment for why this is needed. */
     private fun <T> awaitRow(activity: Activity, find: (View) -> T?): T? {
-        val main = shadowOf(Looper.getMainLooper())
-        repeat(ATTEMPTS) {
-            main.idle()
-            find(activity.window.decorView)?.let { return it }
-            Thread.sleep(POLL_MILLIS)
-        }
-        main.idle()
+        shadowOf(Looper.getMainLooper()).idle()
         return find(activity.window.decorView)
     }
 
@@ -234,8 +228,4 @@ class AppControlActivityRequestListButtonTest {
         return null
     }
 
-    private companion object {
-        const val ATTEMPTS = 100
-        const val POLL_MILLIS = 10L
-    }
 }

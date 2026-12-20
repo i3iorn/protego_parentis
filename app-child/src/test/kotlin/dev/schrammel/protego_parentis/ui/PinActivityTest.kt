@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -36,8 +37,12 @@ class PinActivityTest {
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
+    @Before
+    fun directBackground() = Background.useDirectDispatcherForTests()
+
     @After
     fun tearDown() {
+        Background.restoreDispatcherForTests()
         context.getSharedPreferences("security", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("pin_attempts", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -126,15 +131,13 @@ class PinActivityTest {
         return result
     }
 
-    /** Polls the paused main looper and [condition] until it is true, or gives up. */
+    /** Drains posted main-thread work until [condition] holds, without sleeping. */
     private fun awaitTrue(condition: () -> Boolean): Boolean {
         val main = shadowOf(Looper.getMainLooper())
         repeat(ATTEMPTS) {
             main.idle()
             if (condition()) return true
-            Thread.sleep(POLL_MILLIS)
         }
-        main.idle()
         return condition()
     }
 
@@ -153,6 +156,5 @@ class PinActivityTest {
         // runner a first-PIN flow (PIN hash + recovery-code hash) can take
         // longer than the 1 s budget 100 x 10 ms allowed before SEC-3.
         const val ATTEMPTS = 1000
-        const val POLL_MILLIS = 10L
     }
 }

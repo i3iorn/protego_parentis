@@ -86,12 +86,14 @@ class BonusActivityTest {
         )
         val activity = activity()
 
-        // The second "+10 min" button belongs to the category row: the device
-        // row is built first and always offers the same amounts.
+        // Find the button that targets the category row by tag; fall back to the second
+        // "+10 min" button only if tags are absent (should not happen).
         val tenMinButtons = findAll(activity.window.decorView) {
             it is Button && it.text.toString() == "+10 min"
         }.filterIsInstance<Button>()
-        tenMinButtons[1].performClick()
+        val categoryButton = tenMinButtons.find { it.tag.toString().startsWith("bonus:category:") }
+            ?: tenMinButtons[1]
+        categoryButton.performClick()
 
         val active = grants().active(Instant.now())
         assertEquals(1, active.size)

@@ -20,6 +20,7 @@ import dev.schrammel.protego_parentis.sync.core.SyncRole
 import dev.schrammel.protego_parentis.sync.core.Vouch
 import org.junit.After
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -56,8 +57,12 @@ class AppPickerActivityTest {
     private fun enrolChild(id: String) =
         RosterStore(context).enrol(Vouch(id = DeviceId(id), name = id, role = SyncRole.CHILD, publicKey = "key"))
 
+    @Before
+    fun directBackground() = Background.useDirectDispatcherForTests()
+
     @After
     fun tearDown() {
+        Background.restoreDispatcherForTests()
         RoleStore(context).choose(DeviceRole.CHILD)
         RosterStore(context).forgetAll()
         ParentSession.lock()
@@ -193,18 +198,11 @@ class AppPickerActivityTest {
     /**
      * Drains the main looper until [find] produces something, or gives up.
      *
-     * The work itself runs on [Background]'s own thread, which Robolectric does
-     * not control, so idling alone is not enough — this alternates idling with
-     * a short wait until the posted result has landed.
+     * The work itself runs synchronously under the test dispatcher; only its
+     * posted main-thread delivery still needs draining.
      */
     private fun <T> awaitRow(activity: Activity, find: (View) -> T?): T? {
-        val main = shadowOf(Looper.getMainLooper())
-        repeat(ATTEMPTS) {
-            main.idle()
-            find(activity.window.decorView)?.let { return it }
-            Thread.sleep(POLL_MILLIS)
-        }
-        main.idle()
+        shadowOf(Looper.getMainLooper()).idle()
         return find(activity.window.decorView)
     }
 
@@ -239,7 +237,5 @@ class AppPickerActivityTest {
     }
 
     private companion object {
-        const val ATTEMPTS = 100
-        const val POLL_MILLIS = 10L
     }
 }

@@ -3,10 +3,10 @@ package dev.schrammel.protego_parentis.ui
 import android.os.Bundle
 import android.widget.TextView
 import dev.schrammel.protego_parentis.security.ParentSession
+import org.junit.Before
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -27,10 +27,13 @@ class PinnedParentGatedActivityTest {
     }
 
     @Before
-    fun lockBefore() = ParentSession.lock()
+    fun directBackground() = Background.useDirectDispatcherForTests()
 
     @After
-    fun lockAfter() = ParentSession.lock()
+    fun tearDown() {
+        Background.restoreDispatcherForTests()
+        ParentSession.lock()
+    }
 
     @Test
     fun `closing one pinned screen keeps the pin and the last close restarts the ordinary window`() {

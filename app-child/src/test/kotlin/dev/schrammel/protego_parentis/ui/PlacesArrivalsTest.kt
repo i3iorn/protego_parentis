@@ -13,6 +13,7 @@ import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.sync.core.SyncRole
 import dev.schrammel.protego_parentis.sync.core.Vouch
+import dev.schrammel.protego_parentis.ui.PlacesActivity.Companion.TAG_ARRIVALS_TOGGLE
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,7 +110,7 @@ class PlacesArrivalsTest {
         val label = activity.getString(R.string.places_alerts_enable)
         return findAll(activity.window.decorView)
             .filterIsInstance<CheckBox>()
-            .firstOrNull { it.text.toString() == label }
+            .firstOrNull { it.tag.toString().startsWith(TAG_ARRIVALS_TOGGLE) }
     }
 
     private fun findAll(view: View): List<View> {
