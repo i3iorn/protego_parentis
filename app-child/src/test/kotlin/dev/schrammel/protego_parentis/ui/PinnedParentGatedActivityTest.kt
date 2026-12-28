@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.ui
 
 import android.os.Bundle
+import android.os.Looper
 import android.widget.TextView
 import dev.schrammel.protego_parentis.security.ParentSession
 import org.junit.Before
@@ -11,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
@@ -27,7 +29,14 @@ class PinnedParentGatedActivityTest {
     }
 
     @Before
-    fun directBackground() = Background.useDirectDispatcherForTests()
+    fun directBackground() {
+        Background.useDirectDispatcherForTests()
+        try {
+            val field = ParentGatedActivity::class.java.getDeclaredField("pinnedActivities")
+            field.isAccessible = true
+            field.set(null, 0)
+        } catch (_: Exception) {}
+    }
 
     @After
     fun tearDown() {
@@ -48,7 +57,7 @@ class PinnedParentGatedActivityTest {
         ShadowSystemClock.advanceBy(Duration.ofMinutes(30))
         assertTrue("one pinned screen still open keeps the pin", ParentSession.isUnlocked)
 
-        second.pause().stop().destroy()
+        second.pause().stop().destroy(); shadowOf(Looper.getMainLooper()).idle();
         assertTrue("closing the last pinned screen starts a fresh ordinary window", ParentSession.isUnlocked)
         ShadowSystemClock.advanceBy(Duration.ofMinutes(5).plusMillis(1))
         assertFalse("the ordinary window then expires normally", ParentSession.isUnlocked)
