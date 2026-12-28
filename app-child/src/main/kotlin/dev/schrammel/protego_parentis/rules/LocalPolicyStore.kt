@@ -128,7 +128,9 @@ class LocalPolicyStore(context: Context) {
 
     val timeZone: ZoneId get() = ZoneId.systemDefault()
 
-    val dayBoundaryHour: Int get() = Defaults.DAY_BOUNDARY_HOUR
+    var dayBoundaryHour: Int
+        get() = prefs.getInt(KEY_DAY_BOUNDARY_HOUR, Defaults.DAY_BOUNDARY_HOUR)
+        set(value) = write { putInt(KEY_DAY_BOUNDARY_HOUR, value.coerceIn(0, 23)) }
 
     // ---------- device limit ----------
 
@@ -525,6 +527,7 @@ class LocalPolicyStore(context: Context) {
         const val KEY_EXEMPT = "exempt_packages"
         const val KEY_CATEGORIES = "categories"
         const val KEY_APP_LIMITS = "app_limits"
+        const val KEY_DAY_BOUNDARY_HOUR = "day_boundary_hour"
         const val KEY_INSTALL_POLICY = "install_policy"
         const val KEY_TAMPER = "tamper_protection"
         const val KEY_RULES_MIGRATED = "rules_migrated_v1"

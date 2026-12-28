@@ -60,6 +60,11 @@ class RulesInventoryTest {
         "KEY_CATEGORIES=categories" to PARENT,
         "KEY_APP_LIMITS=app_limits" to PARENT,
         "KEY_INSTALL_POLICY=install_policy" to PARENT,
+        // The hour of the local day the policy day turns over (budgets,
+        // grants, web-visit counters) — a schedule decision like the daily
+        // limit, so it rides the same reach. Default stays 04:00, per
+        // Defaults.DAY_BOUNDARY_HOUR's own doc comment.
+        "KEY_DAY_BOUNDARY_HOUR=day_boundary_hour" to PARENT,
         // The one deliberate exception. Flipping it with nobody standing at the
         // phone is the single change this app treats as too dangerous to make
         // from a distance — see LocalPolicyStore's own doc comment.

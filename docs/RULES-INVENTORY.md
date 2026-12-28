@@ -48,6 +48,7 @@ The only store a parent already reaches. Its 9 Parent rows are exactly what
 | `KEY_CATEGORIES` | `categories` | Parent |
 | `KEY_APP_LIMITS` | `app_limits` | Parent |
 | `KEY_INSTALL_POLICY` | `install_policy` | Parent |
+| `KEY_DAY_BOUNDARY_HOUR` | `day_boundary_hour` | Parent |
 | `KEY_TAMPER` | `tamper_protection` | **Local only** |
 | `KEY_RULES_MIGRATED` | `rules_migrated_v1` | Not a rule — this device's own record of having run the one-time conversion below |
 | `KEY_APP_RULES_MIGRATED` | `app_rules_migrated_v1` | Not a rule — this device's own record of having run the *separate* one-time conversion described below |
