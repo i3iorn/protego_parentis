@@ -166,6 +166,7 @@
     <string name="context_effect_budget">begränsa telefonen till %1$s</string>
     <string name="context_choose_safety_exempt">Undanta helt</string>
     <string name="context_target_everything">allt</string>
+    <string name="context_budget_target_invalid">En daglig gräns kan inte använda "Allt utom vissa appar". Välj allt, specifika appar eller specifika kategorier för en gräns.</string>
     <string name="context_target_categories">vissa kategorier</string>
     <string name="context_target_mixed">%1$s och %2$s</string>
     <string name="context_target_everything_except">allt utom %1$s</string>

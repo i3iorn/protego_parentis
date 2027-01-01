@@ -177,10 +177,10 @@ internal object ContextRules {
                     // Everything means the shared device-wide pool, exactly as
                     // it always has; an app or category named directly gets
                     // its own pool instead. EverythingExcept has no budget
-                    // reading of its own — nothing authors one, and "each
-                    // installed app but these gets its own allowance" is a
-                    // different feature from either pool this resolves.
-                    if (action.target is RuleTarget.Everything) {
+                    // reading of its own (refused by ContextRuleAuthoring).
+                    if (action.target is RuleTarget.EverythingExcept) {
+                        // Defensive: legacy rules authored before #419 set no pool.
+                    } else if (action.target is RuleTarget.Everything) {
                         deviceBudget = tightest(deviceBudget, effect.budget, now.dayOfWeek)
                     } else {
                         val (apps, categories) = namedIn(action.target)
@@ -214,7 +214,14 @@ internal object ContextRules {
             deviceBudget = deviceBudget,
             appBudgets = appBudgets,
             categoryBudgets = categoryBudgets,
-            activeRules = active,
+            // A rule whose only effect is a no-op budget on EverythingExcept
+            // changes nothing in this pass; do not report it as actively
+            // enforcing ("Active now") on a rule card.
+            activeRules = active.filterNot { rule ->
+                rule.actions.isNotEmpty() && rule.actions.all {
+                    ContextRuleAuthoring.isUnsupportedBudgetTarget(it.effect, it.target)
+                }
+            },
         )
     }
 

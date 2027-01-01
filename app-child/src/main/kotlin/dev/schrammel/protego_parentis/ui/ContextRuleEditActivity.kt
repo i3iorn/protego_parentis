@@ -462,9 +462,11 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         column.addView(
             choice(getString(R.string.context_choose_apps)) { pickWizardApps(current, except = false) },
         )
-        column.addView(
-            choice(getString(R.string.context_choose_everything_except)) { pickWizardApps(current, except = true) },
-        )
+        if (current.effect !is RuleEffect.SetBudget) {
+            column.addView(
+                choice(getString(R.string.context_choose_everything_except)) { pickWizardApps(current, except = true) },
+            )
+        }
     }
 
     private fun pickWizardApps(current: RuleWizard, except: Boolean) {
@@ -1082,12 +1084,22 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     }.getOrDefault(emptyList())
 
     private fun setEffect(index: Int, effect: RuleEffect) {
-        actions.getOrNull(index)?.let { actions[index] = it.copy(effect = effect) }
+        actions.getOrNull(index)?.let {
+            actions[index] = it.copy(
+                effect = effect,
+                target = if (ContextRuleAuthoring.isUnsupportedBudgetTarget(effect, it.target)) RuleTarget.Everything else it.target,
+            )
+        }
         render()
     }
 
     private fun setTarget(index: Int, ruleTarget: RuleTarget) {
-        actions.getOrNull(index)?.let { actions[index] = it.copy(target = ruleTarget) }
+        val current = actions.getOrNull(index) ?: return
+        if (ContextRuleAuthoring.isUnsupportedBudgetTarget(current.effect, ruleTarget)) {
+            toast(R.string.context_budget_target_invalid)
+            return
+        }
+        actions[index] = current.copy(target = ruleTarget)
         render()
     }
 
@@ -1121,39 +1133,40 @@ class ContextRuleEditActivity : RuleScopedActivity() {
 
     private fun chooseTarget(index: Int) {
         if (!canEdit) return
-        val current = actions.getOrNull(index)?.target ?: return
-        menu(
-            R.string.context_to_header,
-            listOf(
-                getString(R.string.context_target_everything) to { setTarget(index, RuleTarget.Everything) },
-                getString(R.string.context_choose_categories) to { chooseCategories(index) },
-                getString(R.string.context_choose_apps) to {
-                    pickingExcept = false
-                    pickingForAction = index
-                    pickApps.launch(
-                        AppPickerActivity.intent(
-                            this,
-                            getString(R.string.context_choose_apps),
-                            current.targetApps().map { it.value },
-                            target.childId,
-                        ),
-                    )
-                },
-                getString(R.string.context_choose_everything_except) to {
-                    pickingExcept = true
-                    pickingForAction = index
-                    val except = (current as? RuleTarget.EverythingExcept)?.packages.orEmpty()
-                    pickApps.launch(
-                        AppPickerActivity.intent(
-                            this,
-                            getString(R.string.context_choose_everything_except),
-                            except.map { it.value },
-                            target.childId,
-                        ),
-                    )
-                },
-            ),
+        val action = actions.getOrNull(index) ?: return
+        val current = action.target
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            getString(R.string.context_target_everything) to { setTarget(index, RuleTarget.Everything) },
+            getString(R.string.context_choose_categories) to { chooseCategories(index) },
+            getString(R.string.context_choose_apps) to {
+                pickingExcept = false
+                pickingForAction = index
+                pickApps.launch(
+                    AppPickerActivity.intent(
+                        this,
+                        getString(R.string.context_choose_apps),
+                        current.targetApps().map { it.value },
+                        target.childId,
+                    ),
+                )
+            },
         )
+        if (!ContextRuleAuthoring.isUnsupportedBudgetTarget(action.effect, RuleTarget.EverythingExcept(emptySet()))) {
+            items += getString(R.string.context_choose_everything_except) to {
+                pickingExcept = true
+                pickingForAction = index
+                val except = (current as? RuleTarget.EverythingExcept)?.packages.orEmpty()
+                pickApps.launch(
+                    AppPickerActivity.intent(
+                        this,
+                        getString(R.string.context_choose_everything_except),
+                        except.map { it.value },
+                        target.childId,
+                    ),
+                )
+            }
+        }
+        menu(R.string.context_to_header, items)
     }
 
     private fun chooseCategories(index: Int) {
@@ -1213,6 +1226,10 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             toast(getString(R.string.context_at_least_impossible))
             return
         }
+        if (actions.any { ContextRuleAuthoring.isUnsupportedBudgetTarget(it.effect, it.target) }) {
+            toast(getString(R.string.context_budget_target_invalid))
+            return
+        }
         val rule = ContextRule(
             id = ruleId,
             name = name.trim(),
@@ -1235,6 +1252,12 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         val current = wizard ?: return
         if (name.isBlank()) {
             flagNameRequired()
+            return
+        }
+        val eff = current.effect
+        val tgt = current.target
+        if (eff != null && tgt != null && ContextRuleAuthoring.isUnsupportedBudgetTarget(eff, tgt)) {
+            toast(getString(R.string.context_budget_target_invalid))
             return
         }
         val rule = current.toRule(ruleId, name.trim(), enabled) ?: return
