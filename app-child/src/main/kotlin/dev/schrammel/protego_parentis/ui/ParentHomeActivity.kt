@@ -232,20 +232,22 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
                         request,
                         onApprove = {
                             // A yes without a note is a yes.
-                            settleRequest(inbox, sync, request, RequestState.APPROVED, note = null)
+                            val ok = settleRequest(inbox, sync, request, RequestState.APPROVED, note = null)
+                            if (!ok) toast(R.string.inbox_already_answered)
                             render()
                         },
                         onDeny = {
                             // A denial is expected to carry a reason; the note
                             // dialog is shared with the inbox.
                             decisionDialog(R.string.inbox_deny) { note ->
-                                settleRequest(
+                                val ok = settleRequest(
                                     inbox,
                                     sync,
                                     request,
                                     RequestState.DENIED,
                                     note = note.trim().takeIf(String::isNotEmpty),
                                 )
+                                if (!ok) toast(R.string.inbox_already_answered)
                                 render()
                             }
                         },

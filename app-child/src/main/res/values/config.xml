@@ -12,6 +12,8 @@
          the dashboard an overview — the full lists stay one tap away — without
          turning the first screen into a second rules or usage screen. -->
     <integer name="dashboard_max_rows">4</integer>
+    <integer name="inbox_live_refresh_interval_ms">2000</integer>
+    <integer name="inbox_live_poll_interval_ms">15000</integer>
 
     <!-- The window the weekly view covers, and the window it compares against. -->
     <integer name="week_length_days">7</integer>

@@ -89,7 +89,9 @@ class InboxStore(context: Context) {
         state: RequestState,
         note: String?,
         decidedBy: String,
+        now: Instant = Instant.now(),
     ): Boolean {
+        if (!state.isDecided) return false
         // Resolved by either id. A request has two: the one the replica knows it
         // by, and the one the phone that raised it knows it by. A decision made
         // standing at the managed phone — or by one of its standing rules —
@@ -98,7 +100,7 @@ class InboxStore(context: Context) {
         // pending on every parent's phone forever.
         val target = replication.all().firstOrNull { it.id == id || it.localId == id }
             ?: return false
-        if (!target.state.isOpen) return false
+        if (!target.state.isOpen || !now.isBefore(target.expiresAt)) return false
         if (!replication.decide(target.id, state, note, decidedBy)) return false
 
         // Sent now rather than at the next poll. A parent phone has no

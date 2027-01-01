@@ -163,6 +163,7 @@
     <string name="context_effect_budget">limit the phone to %1$s</string>
     <string name="context_choose_safety_exempt">Exempt entirely</string>
     <string name="context_target_everything">everything</string>
+    <string name="inbox_already_answered">Already answered, withdrawn or expired — nothing was changed.</string>
     <string name="context_pick_at_least_one">Pick at least one app or category, or choose Everything instead.</string>
     <string name="context_budget_target_invalid">A daily limit can\'t use "Everything except some apps". Choose everything, specific apps or specific categories for a limit.</string>
     <string name="context_target_categories">some categories</string>

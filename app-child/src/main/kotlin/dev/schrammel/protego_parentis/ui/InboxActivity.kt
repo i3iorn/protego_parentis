@@ -135,19 +135,88 @@ class InboxActivity : ParentGatedActivity() {
     override fun onGatedContentVisible() {
         if (isParentPhone) {
             renderParent()
+            lastPollUptimeMs = android.os.SystemClock.uptimeMillis()
             sync.pollNow {
-                runOnUiThread { if (!isFinishing && !isDestroyed) renderParent() }
+                runOnUiThread { if (!isFinishing && !isDestroyed) refreshIfChanged() }
             }
         } else {
             renderLocal()
         }
+        startLiveRefresh()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        stopLiveRefresh()
+    }
+
+    // Live refresh while the screen is open: an open Inbox used to stay frozen
+    // on stale cards until left and reopened (#416).
+    private val liveHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var liveRunning = false
+    private var lastFingerprint = ""
+    private var lastPollUptimeMs = 0L
+
+    private val liveTick = object : Runnable {
+        override fun run() {
+            refreshIfChanged()
+            if (isParentPhone && !isFinishing) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val pollEveryMs = resources.getInteger(R.integer.inbox_live_poll_interval_ms).toLong()
+                if (now - lastPollUptimeMs >= pollEveryMs) {
+                    lastPollUptimeMs = now
+                    sync.pollNow {
+                        runOnUiThread { if (!isFinishing && !isDestroyed) refreshIfChanged() }
+                    }
+                }
+            }
+            if (liveRunning) {
+                liveHandler.postDelayed(this, refreshIntervalMs())
+            }
+        }
+    }
+
+    private fun refreshIntervalMs(): Long =
+        resources.getInteger(R.integer.inbox_live_refresh_interval_ms).toLong()
+
+    private fun startLiveRefresh() {
+        liveRunning = true
+        liveHandler.removeCallbacks(liveTick)
+        liveHandler.postDelayed(liveTick, refreshIntervalMs())
+    }
+
+    private fun stopLiveRefresh() {
+        liveRunning = false
+        liveHandler.removeCallbacks(liveTick)
+    }
+
+    private fun currentFingerprint(): String {
+        val now = Instant.now()
+        return if (isParentPhone) {
+            val requests = inbox.all(now).joinToString("|") {
+                "${it.id}:${it.state}:${it.decisionNote}:${it.isOpenAt(now)}"
+            }
+            val recoveries = pinRecovery.incomingRequests().joinToString(",") { it.nonce }
+            "$requests#$recoveries"
+        } else {
+            coordinator.all(now).joinToString("|") { "${it.id}:${it.state}:${now.isBefore(it.expiresAt)}" }
+        }
+    }
+
+    private fun refreshIfChanged() {
+        if (isFinishing || isDestroyed || !::column.isInitialized) return
+        val fingerprint = currentFingerprint()
+        if (fingerprint == lastFingerprint) return
+        if (isParentPhone) renderParent() else renderLocal()
     }
 
     // ---------- on the managed phone: answers apply here, now ----------
 
     private fun renderLocal() {
+        lastFingerprint = currentFingerprint()
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.inbox_title)))
+        decisionBanner?.let { column.addView(infoBanner(it.text, it.ok)) }
 
         // Each render gets its own list container: a Background.load result from
         // an earlier render (for example the one the PIN callback starts right
@@ -210,12 +279,17 @@ class InboxActivity : ParentGatedActivity() {
      */
     private fun decideLocal(id: RequestId, approve: Boolean) {
         decisionDialog(if (approve) R.string.inbox_approve else R.string.inbox_deny) { text ->
-            if (approve) {
-                coordinator.approve(id, text)
-                // Apply at once so the extra time is usable immediately.
-                AppRegistry.ruleMutationSink.rulesChanged()
+            val settled = if (approve) coordinator.approve(id, text) else coordinator.deny(id, text)
+            decisionBanner = if (settled) {
+                if (approve) {
+                    // Apply at once so the extra time is usable immediately.
+                    AppRegistry.ruleMutationSink.rulesChanged()
+                    Banner(getString(R.string.inbox_answered_approved), ok = true)
+                } else {
+                    Banner(getString(R.string.inbox_answered_denied), ok = false)
+                }
             } else {
-                coordinator.deny(id, text)
+                Banner(getString(R.string.inbox_already_answered), ok = false)
             }
             renderLocal()
         }
@@ -224,6 +298,7 @@ class InboxActivity : ParentGatedActivity() {
     // ---------- on a parent's phone: answers are messages to the child's phone ----------
 
     private fun renderParent() {
+        lastFingerprint = currentFingerprint()
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.inbox_title)))
 
@@ -345,17 +420,23 @@ class InboxActivity : ParentGatedActivity() {
 
         decisionDialog(label) { text ->
             val note = text.trim().takeIf(String::isNotEmpty)
-            settleRequest(inbox, sync, request, state, note = note)
-            // Stays on screen until the next render is gone past: the answer
-            // was acted on, and the words say where it went (P5.12).
-            decisionBanner = Banner(
-                if (state == RequestState.APPROVED) {
-                    getString(R.string.inbox_answered_approved)
-                } else {
-                    getString(R.string.inbox_answered_denied)
-                },
-                ok = state == RequestState.APPROVED,
-            )
+            val settled = settleRequest(inbox, sync, request, state, note = note)
+            decisionBanner = if (settled) {
+                // Stays on screen until the next render is gone past: the answer
+                // was acted on, and the words say where it went (P5.12).
+                Banner(
+                    if (state == RequestState.APPROVED) {
+                        getString(R.string.inbox_answered_approved)
+                    } else {
+                        getString(R.string.inbox_answered_denied)
+                    },
+                    ok = state == RequestState.APPROVED,
+                )
+            } else {
+                // Another parent answered it first, or it expired: never claim
+                // or record this parent's tap as the decision (#416).
+                Banner(getString(R.string.inbox_already_answered), ok = false)
+            }
             renderParent()
         }
     }
