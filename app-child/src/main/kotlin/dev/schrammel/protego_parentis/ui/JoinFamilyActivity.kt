@@ -545,59 +545,27 @@ class JoinFamilyActivity : ParentGatedActivity() {
             .show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val body = pendingRestore ?: return@setOnClickListener
-            val export = runCatching {
-                FamilyExports.open(body, input.text.toString())
-            }.getOrNull()
-            when {
-                export == null -> input.error = getString(R.string.restore_open_failed)
-                !config.canKeepSecrets() -> {
+            val familyRestore = FamilyRestore(
+                FamilyRestore.AndroidEffects(this, config, sync, NightscoutStore(this)),
+            )
+            when (familyRestore.openAndApply(body, input.text.toString())) {
+                FamilyRestore.Outcome.CANNOT_OPEN -> input.error = getString(R.string.restore_open_failed)
+                FamilyRestore.Outcome.NO_KEYSTORE -> {
                     dialog.dismiss()
                     toast(R.string.join_no_keystore)
                 }
-                else -> {
+                FamilyRestore.Outcome.ROLLED_BACK -> {
+                    input.error = getString(R.string.restore_apply_failed)
+                }
+                FamilyRestore.Outcome.RESTORED -> {
                     dialog.dismiss()
                     pendingRestore = null
-                    restore(export)
+                    reachabilityWarning = null
+                    toast(R.string.restore_done, Toast.LENGTH_LONG)
+                    render()
                 }
             }
         }
-    }
-
-    /**
-     * Joins the family the export describes.
-     *
-     * Identical in effect to typing the code and the passphrase by hand: the
-     * phone arrives as a new device — the export carries no signing key — and
-     * waits in the enrolment queue like any other newcomer.
-     */
-    private fun restore(export: FamilyExport) {
-        sync.join(export.token, export.passphrase)
-        config.saveCredentials(
-            token = export.relayToken.takeIf { it.isNotBlank() },
-            username = export.relayUsername.takeIf { it.isNotBlank() },
-            password = export.relayPassword.takeIf { it.isNotBlank() },
-        )
-        export.deviceName.trim().takeIf { it.isNotBlank() }?.let { config.deviceName = it }
-        // The glucose entry is sealed with the device key on this phone, so it
-        // cannot simply be restored — the token has to come from the export and
-        // be re-sealed here. An empty pair means the old phone had none.
-        val glucose = NightscoutStore(this)
-        if (export.glucoseBaseUrl.isNotBlank() && export.glucoseToken.isNotBlank()) {
-            glucose.save(export.glucoseBaseUrl, export.glucoseToken)
-        } else {
-            glucose.clear()
-        }
-        Audit.record(
-            context = this,
-            actor = AuditActor.PARENT,
-            action = AuditAction.SYNC_CONFIGURED,
-            after = Audit.flag(true),
-        )
-        sync.announceSelf(force = true)
-        RealtimeSyncService.start(this)
-        reachabilityWarning = null
-        toast(R.string.restore_done, Toast.LENGTH_LONG)
-        render()
     }
 
     /** Sets a form error that stays on screen, unlike a toast that is gone by the time someone looks. */

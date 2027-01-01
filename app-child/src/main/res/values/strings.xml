@@ -1620,6 +1620,7 @@ On a phone that is not yet managed, open Settings → Apps → [this app] →
     <string name="restore_action">Restore</string>
     <string name="restore_bad_file">That file is not a family export.</string>
     <string name="restore_open_failed">The export would not open — is the passphrase right, and is the file complete?</string>
+    <string name="restore_apply_failed">The restore did not finish. Nothing on this phone was changed — try again.</string>
     <string name="restore_done">Family restored. This phone now waits for a parent’s approval, like any new device.</string>
 
     <!-- The home screens' navigation drawer. -->

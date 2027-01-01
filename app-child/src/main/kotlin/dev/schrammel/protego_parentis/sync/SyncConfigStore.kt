@@ -268,42 +268,41 @@ class SyncConfigStore(context: Context) {
      *
      * Only the provided credentials are written; existing ones are cleared so
      * the store never holds both a token and a username/password pair.
-     * Returns false if the keystore refuses to seal any value.
+     * Returns false if the keystore refuses to seal any value, leaving
+     * whatever credentials were already stored untouched.
      */
     fun saveCredentials(token: String? = null, username: String? = null, password: String? = null): Boolean {
-        prefs.edit {
-            // Clear all first — only one auth mode is active at a time.
-            remove(KEY_NTFY_TOKEN_SEALED)
-            remove(KEY_NTFY_USERNAME_SEALED)
-            remove(KEY_NTFY_PASSWORD_SEALED)
-        }
+        // Seal every value before touching prefs: sealing first and clearing
+        // afterwards used to wipe working credentials whenever the keystore
+        // refused, leaving the phone on the new family with no relay sign-in.
         return when {
             token?.isNotBlank() == true -> {
-                val sealed = SecretVault.seal(token)
-                if (sealed == null) {
-                    // Sealing failed: writing nothing and claiming success would
-                    // leave the family running unauthenticated while the screen
-                    // says the credentials are in. Call the save what it is.
-                    false
-                } else {
-                    prefs.edit { putString(KEY_NTFY_TOKEN_SEALED, sealed) }
-                    true
+                val sealed = SecretVault.seal(token) ?: return false
+                prefs.edit {
+                    remove(KEY_NTFY_USERNAME_SEALED)
+                    remove(KEY_NTFY_PASSWORD_SEALED)
+                    putString(KEY_NTFY_TOKEN_SEALED, sealed)
                 }
+                true
             }
             username?.isNotBlank() == true && password?.isNotBlank() == true -> {
-                val userSealed = SecretVault.seal(username)
-                val passSealed = SecretVault.seal(password)
-                if (userSealed != null && passSealed != null) {
-                    prefs.edit {
-                        putString(KEY_NTFY_USERNAME_SEALED, userSealed)
-                        putString(KEY_NTFY_PASSWORD_SEALED, passSealed)
-                    }
-                    true
-                } else {
-                    false
+                val userSealed = SecretVault.seal(username) ?: return false
+                val passSealed = SecretVault.seal(password) ?: return false
+                prefs.edit {
+                    remove(KEY_NTFY_TOKEN_SEALED)
+                    putString(KEY_NTFY_USERNAME_SEALED, userSealed)
+                    putString(KEY_NTFY_PASSWORD_SEALED, passSealed)
                 }
+                true
             }
-            else -> true // clearing is always a success
+            else -> {
+                prefs.edit {
+                    remove(KEY_NTFY_TOKEN_SEALED)
+                    remove(KEY_NTFY_USERNAME_SEALED)
+                    remove(KEY_NTFY_PASSWORD_SEALED)
+                }
+                true // clearing is always a success
+            }
         }
     }
     fun forgetCredentials() {
