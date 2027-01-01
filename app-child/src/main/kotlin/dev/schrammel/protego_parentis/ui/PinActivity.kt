@@ -116,6 +116,7 @@ class PinActivity : DementorActivity() {
         )
 
         step = when {
+            verifyOnly -> Step.UNLOCK
             !verifier.isSet -> Step.CHOOSE_NEW
             intent.getBooleanExtra(EXTRA_CHANGE, false) -> Step.VERIFY_EXISTING
             else -> Step.UNLOCK
@@ -136,8 +137,11 @@ class PinActivity : DementorActivity() {
      * The throttle exists to make guessing expensive; a second door with no
      * throttle on it would make the first one decorative.
      */
+    private val verifyOnly: Boolean get() = intent.getBooleanExtra(EXTRA_VERIFY_ONLY, false)
+
     private fun canOfferBiometrics(): Boolean =
-        step == Step.UNLOCK &&
+        !verifyOnly &&
+            step == Step.UNLOCK &&
             // Never on the managed phone, whose enrolled fingers are the
             // child's own — see BiometricSetting.
             RoleStore(this).roleOrChild != DeviceRole.CHILD &&
@@ -163,7 +167,7 @@ class PinActivity : DementorActivity() {
                         { verifier.recordBiometricSuccess() },
                         onResult = {
                             verifying = false
-                            succeed()
+                            succeed(METHOD_BIOMETRIC)
                         },
                         onError = {
                             verifying = false
@@ -263,7 +267,7 @@ class PinActivity : DementorActivity() {
                 },
             )
 
-            if (step == Step.UNLOCK && biometrics.canUnlock()) {
+            if (!verifyOnly && step == Step.UNLOCK && biometrics.canUnlock()) {
                 addView(
                     Button(context).apply {
                         setText(R.string.pin_biometric_retry)
@@ -281,7 +285,7 @@ class PinActivity : DementorActivity() {
             // escape hatch for a lost PIN, not a second way to log in that
             // competes with it for space. Recovering never changes the PIN: it
             // unlocks the same session, and the change stays a verified step.
-            if (step == Step.UNLOCK && recoveryCode.isSet) {
+            if (!verifyOnly && step == Step.UNLOCK && recoveryCode.isSet) {
                 addView(
                     Button(context).apply {
                         setText(R.string.pin_recover_code)
@@ -296,7 +300,7 @@ class PinActivity : DementorActivity() {
             // parents can be asked. Their approval arrives with their own PIN
             // behind it, so this button asks for help rather than granting
             // anything — and a family with sync off still has the code above.
-            if (step == Step.UNLOCK && syncUsable) {
+            if (!verifyOnly && step == Step.UNLOCK && syncUsable) {
                 addView(
                     Button(context).apply {
                         setText(R.string.pin_lost_pin)
@@ -328,7 +332,7 @@ class PinActivity : DementorActivity() {
 
         prompt.setText(
             when (step) {
-                Step.UNLOCK -> R.string.pin_enter
+                Step.UNLOCK -> if (verifyOnly) R.string.inbox_recovery_approve else R.string.pin_enter
                 Step.VERIFY_EXISTING -> R.string.pin_enter_current
                 Step.CHOOSE_NEW ->
                     if (onManagedPhone) R.string.pin_create_child else R.string.pin_create
@@ -363,7 +367,7 @@ class PinActivity : DementorActivity() {
         input.setText("")
 
         when (step) {
-            Step.UNLOCK -> verify(entered) { matched -> if (matched) succeed() }
+            Step.UNLOCK -> verify(entered) { matched -> if (matched) succeed(METHOD_PIN) }
 
             Step.VERIFY_EXISTING -> verify(entered) { matched ->
                 if (matched) {
@@ -443,7 +447,7 @@ class PinActivity : DementorActivity() {
                             Audit.record(this, AuditActor.PARENT, AuditAction.RECOVERY_CODE_USED)
                         },
                         onResult = {
-                            succeed()
+                            succeed(METHOD_RECOVERY_CODE)
                         },
                     )
 
@@ -573,7 +577,7 @@ class PinActivity : DementorActivity() {
                 }
                 // A freshly generated or replacement code is shown exactly once.
                 // An ordinary PIN change keeps the existing code and shows nothing.
-                if (shown != null) showRecoveryCodeDialog(shown) else succeed()
+                if (shown != null) showRecoveryCodeDialog(shown) else succeed(METHOD_PIN)
             },
             onError = {
                 verifying = false
@@ -603,10 +607,10 @@ class PinActivity : DementorActivity() {
             })
             .setPositiveButton(R.string.recovery_code_copy) { _, _ ->
                 copy(shown)
-                succeed()
+                succeed(METHOD_PIN)
             }
-            .setNegativeButton(R.string.recovery_code_done) { _, _ -> succeed() }
-            .setOnCancelListener { succeed() }
+            .setNegativeButton(R.string.recovery_code_done) { _, _ -> succeed(METHOD_PIN) }
+            .setOnCancelListener { succeed(METHOD_PIN) }
             .show()
     }
 
@@ -626,18 +630,34 @@ class PinActivity : DementorActivity() {
         return true
     }
 
-    private fun succeed() {
-        setResult(Activity.RESULT_OK)
+    private fun succeed(verifiedBy: String) {
+        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_VERIFIED_BY, verifiedBy))
         finish()
     }
 
     companion object {
         private const val EXTRA_CHANGE = "change"
         private const val EXTRA_ONBOARDING = "onboarding"
+        private const val EXTRA_VERIFY_ONLY = "verifyOnly"
+        const val EXTRA_VERIFIED_BY = "pinVerifiedBy"
+        const val METHOD_PIN = "pin"
+        private const val METHOD_BIOMETRIC = "biometric"
+        private const val METHOD_RECOVERY_CODE = "recoveryCode"
 
-        fun intent(context: Context, change: Boolean = false, onboarding: Boolean = false): Intent =
+        /**
+         * [verifyOnly] is for security-bound approvals (docs/PIN-RECOVERY.md):
+         * it accepts only the typed PIN — no biometrics, no recovery code and
+         * no "ask parents" detour — and tags the result with [METHOD_PIN].
+         */
+        fun intent(
+            context: Context,
+            change: Boolean = false,
+            onboarding: Boolean = false,
+            verifyOnly: Boolean = false,
+        ): Intent =
             Intent(context, PinActivity::class.java)
                 .putExtra(EXTRA_CHANGE, change)
                 .putExtra(EXTRA_ONBOARDING, onboarding)
+                .apply { if (verifyOnly) putExtra(EXTRA_VERIFY_ONLY, true) }
     }
 }

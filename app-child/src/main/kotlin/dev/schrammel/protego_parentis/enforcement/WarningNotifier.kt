@@ -9,8 +9,11 @@ import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.model.BudgetLevel
 import dev.schrammel.protego_parentis.model.BudgetStatus
+import dev.schrammel.protego_parentis.model.Defaults
 import dev.schrammel.protego_parentis.format.formatDuration
+import dev.schrammel.protego_parentis.policy.PolicyClock
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Drives the warning ladder (ST-3).
@@ -37,30 +40,72 @@ class WarningNotifier(context: Context) {
         )
     }
 
-    fun onEvaluated(budget: BudgetStatus, policyDay: LocalDate) {
+    fun onEvaluated(
+        budget: BudgetStatus,
+        policyDay: LocalDate,
+        dayBoundaryHour: Int = Defaults.DAY_BOUNDARY_HOUR,
+        timeZone: ZoneId = ZoneId.systemDefault(),
+    ) {
         val level = budget.level
         val lastLevel = lastLevelFor(policyDay)
+        val preferences = NotificationPreferences(appContext)
 
-        // Only ever announce going *down* the ladder. Bonus time or a new day
-        // resets quietly.
+        // Reset upward (NORMAL, or bonus time stepping back up the ladder):
+        // cancel the old countdown warning rather than leaving it in the shade (#413).
+        if (level == BudgetLevel.NORMAL ||
+            (lastLevel != null && level.ordinal < lastLevel.ordinal)
+        ) {
+            notifications.cancel(NOTIFICATION_ID)
+            remember(level, policyDay)
+            return
+        }
+
+        // Unchanged or same-day repeat on the same level: never re-notify.
         if (lastLevel != null && level.ordinal <= lastLevel.ordinal) {
             remember(level, policyDay)
             return
         }
         remember(level, policyDay)
 
+        if (level == BudgetLevel.EXHAUSTED) {
+            // Never stack two alerts on the same "warnings" channel at exhaustion.
+            // BlockNotifier posts the single budget-exhausted alert when enabled (#413).
+            notifications.cancel(NOTIFICATION_ID)
+            if (preferences.isEnabled(NotificationKind.BLOCK_STARTED)) return
+            if (!preferences.isEnabled(NotificationKind.TIME_WARNING)) return
+
+            val resetAt = PolicyClock.dayEnd(policyDay, timeZone, dayBoundaryHour)
+            val local = resetAt.atZone(timeZone).toLocalTime()
+            val text = appContext.getString(
+                R.string.warn_exhausted,
+                "%02d:%02d".format(local.hour, local.minute),
+            )
+            notifications.notify(
+                NOTIFICATION_ID,
+                NotificationCompat.Builder(appContext, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(appContext.getString(R.string.warn_title))
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(AppRegistry.notificationUx.openHome(NOTIFICATION_ID))
+                    .build(),
+            )
+            return
+        }
+
         val text = when (level) {
-            BudgetLevel.NORMAL -> return
+            BudgetLevel.NORMAL, BudgetLevel.EXHAUSTED -> return
             BudgetLevel.NOTICE ->
                 appContext.getString(R.string.warn_notice, appContext.formatDuration(budget.remaining))
             BudgetLevel.GRACE ->
                 appContext.getString(R.string.warn_grace, appContext.formatDuration(budget.remaining))
-            BudgetLevel.EXHAUSTED -> appContext.getString(R.string.warn_exhausted)
         }
 
         // Silenced by choice rather than by not being built: a family that would
         // rather not be warned still gets the limit, just not the countdown.
-        if (!NotificationPreferences(appContext).isEnabled(NotificationKind.TIME_WARNING)) return
+        if (!preferences.isEnabled(NotificationKind.TIME_WARNING)) return
 
         notifications.notify(
             NOTIFICATION_ID,

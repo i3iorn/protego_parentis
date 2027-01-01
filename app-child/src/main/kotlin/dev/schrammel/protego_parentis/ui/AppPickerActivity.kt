@@ -39,18 +39,61 @@ class AppPickerActivity : ParentGatedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        selected += intent.getStringArrayListExtra(EXTRA_SELECTED).orEmpty()
+        selected.clear()
+        selected += savedInstanceState?.getStringArrayList(EXTRA_SELECTED)
+            ?: intent.getStringArrayListExtra(EXTRA_SELECTED).orEmpty()
         val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
 
         content = contentColumn()
         content.addView(screenTitle(title))
         content.addView(searchField(hint = getString(R.string.app_search_hint)) { query = it; renderRows() })
         content.addView(rows)
+        content.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(
+                    actionButton().apply {
+                        setText(android.R.string.cancel)
+                        setOnClickListener { cancelAndExit() }
+                    },
+                )
+                doneButton = primaryActionButton().apply {
+                    setText(android.R.string.ok)
+                    isEnabled = authenticated
+                    setOnClickListener {
+                        if (!authenticated) return@setOnClickListener
+                        setResult(
+                            Activity.RESULT_OK,
+                            Intent().putStringArrayListExtra(EXTRA_SELECTED, ArrayList(selected)),
+                        )
+                        this@AppPickerActivity.finish()
+                    }
+                }
+                addView(doneButton)
+            },
+        )
         showColumn(content)
+
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = cancelAndExit()
+        })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(EXTRA_SELECTED, ArrayList(selected))
+    }
+
+    private var doneButton: android.widget.Button? = null
+
+    private fun cancelAndExit() {
+        setResult(Activity.RESULT_CANCELED)
+        super.finish()
     }
 
     override fun onGatedContentVisible() {
         authenticated = true
+        doneButton?.isEnabled = true
         if (loaded) return
         loaded = true
         target = RuleTargets.resolve(this) ?: return finish()
@@ -198,17 +241,9 @@ class AppPickerActivity : ParentGatedActivity() {
         }
     }
 
-    override fun finish() {
-        // No result unless a parent actually got in. Backing out of the PIN must
-        // not hand the caller a selection to apply.
-        if (authenticated) {
-            setResult(
-                Activity.RESULT_OK,
-                Intent().putStringArrayListExtra(EXTRA_SELECTED, ArrayList(selected)),
-            )
-        }
-        super.finish()
-    }
+    // Deliberately no override of finish(): a plain finish()/Back must never
+    // imply RESULT_OK. Only the explicit OK button sets RESULT_OK; Cancel, the
+    // header chevron and system Back all deliver RESULT_CANCELED (#435).
 
     companion object {
         const val EXTRA_SELECTED = "selected"

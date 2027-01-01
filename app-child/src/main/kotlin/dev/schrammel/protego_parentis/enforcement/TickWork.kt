@@ -92,7 +92,12 @@ internal class TickWork(
             return MAX_INTERVAL_MILLIS
         }
 
-        warnings.onEvaluated(snapshot.enforcement.deviceBudget, snapshot.usage.snapshot.policyDay)
+        warnings.onEvaluated(
+            snapshot.enforcement.deviceBudget,
+            snapshot.usage.snapshot.policyDay,
+            snapshot.policy.dayBoundaryHour,
+            snapshot.policy.timeZone,
+        )
         blocks.onEvaluated(snapshot)
         onNotification(summarise(snapshot))
 

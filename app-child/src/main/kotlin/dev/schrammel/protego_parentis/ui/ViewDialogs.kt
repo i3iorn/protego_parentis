@@ -163,8 +163,9 @@ internal fun Activity.sliderDialog(
     initialProgress: Int,
     format: (Int) -> String,
     @StringRes positiveText: Int = android.R.string.ok,
+    minProgress: Int = 0,
     onChosen: (Int) -> Unit,
-) = sliderDialog(getString(title), max, initialProgress, format, positiveText, onChosen)
+) = sliderDialog(getString(title), max, initialProgress, format, positiveText, minProgress, onChosen)
 
 /** As above, for a title that isn't a string resource — e.g. an app's own label. */
 internal fun Activity.sliderDialog(
@@ -173,20 +174,25 @@ internal fun Activity.sliderDialog(
     initialProgress: Int,
     format: (Int) -> String,
     @StringRes positiveText: Int = android.R.string.ok,
+    minProgress: Int = 0,
     onChosen: (Int) -> Unit,
 ) {
+    val start = initialProgress.coerceIn(minProgress, max)
     val value = TextView(this).apply {
         styleAs(R.style.TextAppearance_Dementor_Metric)
-        text = format(initialProgress)
+        text = format(start)
     }
     val bar = SeekBar(this).apply {
         this.max = max
-        progress = initialProgress
+        minimumHeight = dimen(R.dimen.touch_target)
+        progress = start
         // TalkBack hears the same value the label shows, not "50 percent".
-        bindAccessibleValue { format(progress) }
+        bindAccessibleValue { format(progress.coerceAtLeast(minProgress)) }
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                value.text = format(progress)
+                val clamped = progress.coerceAtLeast(minProgress)
+                if (fromUser && clamped != progress) bar.progress = clamped
+                value.text = format(clamped)
             }
 
             override fun onStartTrackingTouch(bar: SeekBar) = Unit
@@ -202,7 +208,7 @@ internal fun Activity.sliderDialog(
                 addView(bar)
             },
         )
-        .setPositiveButton(positiveText) { _, _ -> onChosen(bar.progress) }
+        .setPositiveButton(positiveText) { _, _ -> onChosen(bar.progress.coerceAtLeast(minProgress)) }
         .setNegativeButton(android.R.string.cancel, null)
         .show()
 }

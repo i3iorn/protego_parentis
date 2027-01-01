@@ -17,6 +17,18 @@ import dev.schrammel.protego_parentis.model.RuleTarget
 object ContextRuleAuthoring {
 
     /**
+     * A SetBudget on EverythingExcept sets no pool in [ContextRules] (a device
+     * budget applies to everything, or budgets go to named apps/categories).
+     * Refused at authoring so a parent is never shown "Active now" for a limit
+     * that limits nothing (#419).
+     */
+    fun isUnsupportedBudgetTarget(effect: RuleEffect, target: RuleTarget): Boolean =
+        effect is RuleEffect.SetBudget && target is RuleTarget.EverythingExcept
+
+    fun hasUnsupportedBudgetTarget(rule: ContextRule): Boolean =
+        rule.actions.any { isUnsupportedBudgetTarget(it.effect, it.target) }
+
+    /**
      * The one contradiction the tutorial itself warns about, made hard to miss
      * at the moment it's easy to create: an unconditioned block of literally
      * everything, with nothing anywhere in this ruleset carved back out. Not a

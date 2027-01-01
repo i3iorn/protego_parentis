@@ -83,6 +83,7 @@ class CategoryEditActivity : ParentGatedActivity() {
     private val pickApps = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (result.resultCode != android.app.Activity.RESULT_OK) return@registerForActivityResult
         packages = LinkedHashSet(AppPickerActivity.resultFrom(result.data))
         refreshAppsSummary()
     }
@@ -288,12 +289,16 @@ class CategoryEditActivity : ParentGatedActivity() {
     }
 
     private fun deleteCategory(name: String) {
-        policyRuleStore(this, target).deleteCategory(categoryId)
+        val categoryDeleted = policyRuleStore(this, target).deleteCategory(categoryId)
         // Otherwise a budget rule survives naming a category that no longer
         // exists — harmless to PolicyEngine, which only builds a status for
         // categories still in the list, but confusing clutter on the unified
         // rules screen.
-        contextRuleRuleStore(this, target).delete(ruleId(categoryId))
+        val budgetDeleted = contextRuleRuleStore(this, target).delete(ruleId(categoryId))
+        if (!categoryDeleted || !budgetDeleted) {
+            toast(R.string.category_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,

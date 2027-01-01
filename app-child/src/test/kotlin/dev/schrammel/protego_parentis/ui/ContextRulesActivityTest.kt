@@ -112,15 +112,32 @@ class ContextRulesActivityTest {
 
         clickAncestor(cta!!)
 
+        assertNull(
+            "tapping the CTA must only open a draft editor, not pre-write an enabled rule (#434)",
+            rules().rules.singleOrNull { it.id == LocalPolicyStore.MIGRATED_DAILY_LIMIT_ID },
+        )
+        val launched = shadowOf(activity).nextStartedActivity
+        assertEquals(ContextRuleEditActivity::class.java.name, launched?.component?.className)
+
+        val editor = org.robolectric.Robolectric.buildActivity(ContextRuleEditActivity::class.java, launched).setup().get()
+        clickSave(editor)
         val created = rules().rules.singleOrNull { it.id == LocalPolicyStore.MIGRATED_DAILY_LIMIT_ID }
-        assertNotNull("tapping the CTA should create the rule", created)
+        assertNotNull("pressing Save creates the daily limit at the well-known id", created)
         assertEquals(Condition.Always, created?.condition)
         assertEquals(RuleTarget.Everything, created?.target)
         assertTrue(created?.effect is RuleEffect.SetBudget)
-        assertEquals(
-            ContextRuleEditActivity::class.java.name,
-            shadowOf(activity).nextStartedActivity?.component?.className,
-        )
+    }
+
+    private fun clickSave(editor: ContextRuleEditActivity) {
+        val views = mutableListOf<android.view.View>()
+        fun walk(v: android.view.View) {
+            views += v
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(editor.window.decorView)
+        views.filterIsInstance<android.widget.Button>()
+            .first { it.text.toString() == editor.getString(R.string.context_save) }
+            .performClick()
     }
 
     @Test
@@ -164,8 +181,13 @@ class ContextRulesActivityTest {
         clickAncestor(bedtimeStarter!!)
 
         val expectedId = LocalPolicyStore.MIGRATED_SCHEDULE_ID_PREFIX + ScheduleStore.BEDTIME_ID
+        assertTrue("starter must not be written before Save", rules().rules.isEmpty())
+        val launched = shadowOf(activity).nextStartedActivity
+        val editor = org.robolectric.Robolectric.buildActivity(ContextRuleEditActivity::class.java, launched).setup().get()
+        clickSave(editor)
+
         val created = rules().rules.singleOrNull { it.id == expectedId }
-        assertNotNull("bedtime should land at the well-known migrated-schedule id", created)
+        assertNotNull("bedtime should land at the well-known migrated-schedule id on Save", created)
         assertFalseEnabled(created)
         assertTrue(created?.condition is Condition.DuringWindow)
         assertEquals(RuleEffect.Block(), created?.effect)

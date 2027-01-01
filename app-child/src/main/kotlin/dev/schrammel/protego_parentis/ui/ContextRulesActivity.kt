@@ -134,21 +134,20 @@ class ContextRulesActivity : RuleScopedActivity() {
                     title = getString(R.string.context_daily_limit_add),
                     subtitle = getString(R.string.context_daily_limit_add_detail),
                 ) {
-                    contextRuleRuleStore(this, target).upsert(
-                        ContextRule(
-                            id = LocalPolicyStore.MIGRATED_DAILY_LIMIT_ID,
-                            name = getString(R.string.rules_row_limits),
-                            enabled = true,
-                            condition = Condition.Always,
-                            effect = RuleEffect.SetBudget(WeeklyBudget.flat(Defaults.DAILY_LIMIT)),
-                            target = RuleTarget.Everything,
-                        ),
-                    )
+                    // Draft only: nothing is written to the store (and nothing
+                    // starts enforcing) until the parent presses Save (#434).
                     startActivity(
-                        ContextRuleEditActivity.intent(
-                            this,
-                            LocalPolicyStore.MIGRATED_DAILY_LIMIT_ID,
-                            target.childId,
+                        ContextRuleEditActivity.draftIntent(
+                            context = this,
+                            draft = ContextRule(
+                                id = LocalPolicyStore.MIGRATED_DAILY_LIMIT_ID,
+                                name = getString(R.string.rules_row_limits),
+                                enabled = true,
+                                condition = Condition.Always,
+                                effect = RuleEffect.SetBudget(WeeklyBudget.flat(Defaults.DAILY_LIMIT)),
+                                target = RuleTarget.Everything,
+                            ),
+                            childId = target.childId,
                         ),
                     )
                 },
@@ -257,8 +256,7 @@ class ContextRulesActivity : RuleScopedActivity() {
             // shape the old schedules screen always gave a fresh starter.
             target = RuleTarget.EverythingExcept(emptySet()),
         )
-        contextRuleRuleStore(this, target).upsert(created)
-        startActivity(ContextRuleEditActivity.intent(this, created.id, target.childId))
+        startActivity(ContextRuleEditActivity.draftIntent(this, created, target.childId))
     }
 
     /**
@@ -383,7 +381,9 @@ class ContextRulesActivity : RuleScopedActivity() {
      * rule lands in its new section's place straight away.
      */
     private fun toggleEnabled(rule: ContextRule, checked: Boolean) {
-        contextRuleRuleStore(this, target).upsert(rule.copy(enabled = checked))
+        if (!contextRuleRuleStore(this, target).upsert(rule.copy(enabled = checked))) {
+            toast(R.string.app_limits_save_failed)
+        }
         reload()
     }
 

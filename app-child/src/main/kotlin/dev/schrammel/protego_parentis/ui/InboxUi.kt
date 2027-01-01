@@ -29,15 +29,16 @@ import java.time.Instant
 internal fun Activity.requestLabel(inbox: InboxStore, request: IncomingRequest): String =
     request.label.ifBlank { getString(R.string.requests_target_device) }
 
-/** Records the decision and the audit entry. Call on the main thread. */
+/** Records the decision and the audit entry when it actually settles; false when already answered/expired. */
 internal fun Activity.settleRequest(
     inbox: InboxStore,
     sync: SyncCoordinator,
     request: IncomingRequest,
     state: RequestState,
     note: String?,
-) {
-    inbox.settle(request.id, state, note, decidedBy = sync.settings().deviceName)
+): Boolean {
+    val settled = inbox.settle(request.id, state, note, decidedBy = sync.settings().deviceName)
+    if (!settled) return false
     Audit.record(
         context = this,
         actor = AuditActor.PARENT,
@@ -45,6 +46,7 @@ internal fun Activity.settleRequest(
         subject = request.label.ifBlank { getString(R.string.requests_target_device) },
         after = Audit.minutes(request.minutes),
     )
+    return true
 }
 
 /**

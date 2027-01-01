@@ -63,6 +63,14 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
     /** Null until this phone has successfully reached the topic in this session. */
     private var lastCheckedAt: Instant? = null
 
+    private var askedNotificationsOnCreate = false
+
+    private val requestNotifications = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {
+        render()
+    }
+
     /**
      * Which managed child's rules the dashboard's rows are about, when the
      * roster holds more than one. Single-child families never see the selector
@@ -88,6 +96,19 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         column = contentColumn()
         refresh = showRefreshableColumn(column)
         refresh.setOnRefreshListener { pollQuietly() }
+
+        // A parent phone never asked for POST_NOTIFICATIONS anywhere, which
+        // silently dropped requests and SOS on Android 13+ (#414). Ask once on
+        // entry; if denied (or denied earlier), render() keeps a persistent
+        // banner with direct routes to both the permission prompt and settings.
+        if (!askedNotificationsOnCreate && !notificationsGranted(this)) {
+            askedNotificationsOnCreate = true
+            window.decorView.post {
+                if (!isFinishing && !notificationsGranted(this)) {
+                    requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
 
     override fun onParentPhoneResumed() {
@@ -152,10 +173,44 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             },
         )
 
+        if (!notificationsGranted(this)) {
+            column.addView(
+                infoBanner(getString(R.string.parent_notif_permission_off_body), ok = false).apply {
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_permission_allow)
+                            setOnClickListener {
+                                requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                    )
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_system_open)
+                            setOnClickListener { openAppNotificationSettings(this@ParentHomeActivity) }
+                        },
+                    )
+                },
+            )
+        } else if (!canBypassDnd(this)) {
+            column.addView(
+                infoBanner(getString(R.string.notify_dnd_access_missing), ok = false).apply {
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_dnd_open_access)
+                            setOnClickListener {
+                                openNotificationPolicyAccessSettings(this@ParentHomeActivity)
+                            }
+                        },
+                    )
+                },
+            )
+        }
+
         // P2: a per-child selector, and only when the roster actually holds
         // more than one managed phone — the single-child family never sees a
-        // hint that a second could exist (#43). The selection decides which
-        // child the Rules rows below are about.
+        // hint that a second could exist (#43). The selection scopes Today
+        // below and decides which child's Rules the menu rows open (#415).
         val children = RosterStore(this).children()
         if (children.none { it.id == selectedChildId }) {
             selectedChildId = children.firstOrNull()?.id
@@ -177,20 +232,22 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
                         request,
                         onApprove = {
                             // A yes without a note is a yes.
-                            settleRequest(inbox, sync, request, RequestState.APPROVED, note = null)
+                            val ok = settleRequest(inbox, sync, request, RequestState.APPROVED, note = null)
+                            if (!ok) toast(R.string.inbox_already_answered)
                             render()
                         },
                         onDeny = {
                             // A denial is expected to carry a reason; the note
                             // dialog is shared with the inbox.
                             decisionDialog(R.string.inbox_deny) { note ->
-                                settleRequest(
+                                val ok = settleRequest(
                                     inbox,
                                     sync,
                                     request,
                                     RequestState.DENIED,
                                     note = note.trim().takeIf(String::isNotEmpty),
                                 )
+                                if (!ok) toast(R.string.inbox_already_answered)
                                 render()
                             }
                         },
@@ -361,9 +418,14 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
      * promise, so this screen shows no more and no less.
      */
     private fun todayCard(): LinearLayout {
-        val today = summaries.latest
+        val selectedId = selectedChildId
+        val childName = selectedId?.let { id ->
+            RosterStore(this).children().firstOrNull { it.id == id }?.name
+        }
+        val today = summaries.latestFor(selectedId)
         if (today == null) {
             return card {
+                if (childName != null) addView(captionText(childName))
                 addView(
                     TextView(context).apply {
                         setText(R.string.parent_today_none)
@@ -385,6 +447,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         }
 
         return budgetSummaryCard(headlineFor(today), level, progress).apply {
+            if (childName != null) addView(captionText(childName))
             addView(
                 statRow(
                     getString(R.string.parent_today_used),
@@ -478,7 +541,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
      * session.
      */
     private fun isCheckInStale(): Boolean {
-        val heardAt = summaries.latest?.receivedAt ?: return false
+        val heardAt = summaries.latestFor(selectedChildId)?.receivedAt ?: return false
         return java.time.Duration.between(heardAt, Instant.now()) > STALE_CHECKIN_THRESHOLD
     }
 
