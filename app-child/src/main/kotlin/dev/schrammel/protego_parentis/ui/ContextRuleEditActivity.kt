@@ -16,6 +16,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.format.formatDuration
 import dev.schrammel.protego_parentis.glucose.GlucoseUnit
 import dev.schrammel.protego_parentis.glucose.NightscoutStore
 import dev.schrammel.protego_parentis.audit.Audit
@@ -407,7 +408,8 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             title = R.string.context_choose_budget,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(existingMinutes ?: DEFAULT_BUDGET_MINUTES),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            minProgress = LimitSlider.progressFor(LimitSlider.MIN_BUDGET_MINUTES),
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress ->
             wizard = current.chooseEffect(
                 RuleEffect.SetBudget(WeeklyBudget.flat(LimitSlider.minutesFor(progress).minutes)),
@@ -961,7 +963,8 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             title = R.string.context_choose_allowance,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(existing),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            minProgress = LimitSlider.progressFor(LimitSlider.MIN_BUDGET_MINUTES),
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress -> onPicked(Condition.AllowanceSpent(LimitSlider.minutesFor(progress))) }
     }
 
@@ -1109,7 +1112,8 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             title = R.string.context_choose_budget,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(existingMinutes ?: DEFAULT_BUDGET_MINUTES),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            minProgress = LimitSlider.progressFor(LimitSlider.MIN_BUDGET_MINUTES),
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress ->
             setEffect(index, RuleEffect.SetBudget(WeeklyBudget.flat(LimitSlider.minutesFor(progress).minutes)))
         }

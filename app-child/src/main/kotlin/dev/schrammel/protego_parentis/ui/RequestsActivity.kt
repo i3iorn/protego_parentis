@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.format.formatDuration
 import dev.schrammel.protego_parentis.model.CategoryId
 import dev.schrammel.protego_parentis.model.GrantTarget
 import dev.schrammel.protego_parentis.model.Request
@@ -155,7 +156,7 @@ class RequestsActivity : DementorActivity() {
             title = R.string.requests_custom_title,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(DEFAULT_CUSTOM_MINUTES),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress ->
             val minutes = LimitSlider.minutesFor(progress)
             if (minutes <= 0) {

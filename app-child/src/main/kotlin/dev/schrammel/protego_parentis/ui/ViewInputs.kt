@@ -9,6 +9,8 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.format.formatDuration
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * The inputs a screen is built from: the filter field above a list of apps, and
@@ -92,26 +94,35 @@ internal fun Activity.searchField(
  */
 internal fun Activity.limitSliderBlock(
     initialMinutes: Int,
+    minMinutes: Int = 0,
+    showNoLimitAtZero: Boolean = true,
     onChanged: (Int) -> Unit = {},
 ): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
 
+    val minProgress = if (minMinutes > 0) LimitSlider.progressFor(minMinutes).coerceAtLeast(1) else 0
+    fun label(progress: Int): String {
+        val minutes = LimitSlider.minutesFor(progress.coerceAtLeast(minProgress))
+        return if (showNoLimitAtZero) formatLimit(minutes) else formatDuration(minutes.minutes)
+    }
     val value = TextView(context).apply {
         styleAs(R.style.TextAppearance_Dementor_Metric)
-        text = formatLimit(initialMinutes)
+        text = label(LimitSlider.progressFor(initialMinutes).coerceAtLeast(minProgress))
     }
     addView(value)
     addView(
         SeekBar(context).apply {
             max = LimitSlider.MAX_STEPS
-            progress = LimitSlider.progressFor(initialMinutes)
+            minimumHeight = dimen(R.dimen.touch_target)
+            progress = LimitSlider.progressFor(initialMinutes).coerceAtLeast(minProgress)
             // Speak minutes, not the raw step count.
-            bindAccessibleValue { formatLimit(LimitSlider.minutesFor(progress)) }
+            bindAccessibleValue { label(progress) }
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                    val minutes = LimitSlider.minutesFor(progress)
-                    value.text = formatLimit(minutes)
-                    if (fromUser) onChanged(minutes)
+                    val clamped = progress.coerceAtLeast(minProgress)
+                    if (fromUser && clamped != progress) bar.progress = clamped
+                    value.text = label(clamped)
+                    if (fromUser) onChanged(LimitSlider.minutesFor(clamped))
                 }
 
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit

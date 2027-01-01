@@ -9,6 +9,7 @@ import androidx.annotation.StyleRes
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import dev.schrammel.protego_parentis.model.Defaults
 
 /**
  * Resolves a dimension resource to pixels.
@@ -69,10 +70,36 @@ internal fun accessibleValueDelegate(spoken: () -> String): AccessibilityDelegat
  */
 internal object LimitSlider {
     const val STEP_MINUTES = 5
-    const val MAX_STEPS = 48
+    private const val FINE_STEPS = 48
+    private const val COARSE_STEP_MINUTES = 30
 
-    fun minutesFor(progress: Int): Int = progress * STEP_MINUTES
+    val MAX_MINUTES: Int get() = Defaults.MAX_DAILY_LIMIT.inWholeMinutes.toInt()
 
-    fun progressFor(minutes: Int): Int =
-        (minutes / STEP_MINUTES).coerceIn(0, MAX_STEPS)
+    /** 48 five-minute steps up to 4 hours, then 30-minute steps up to MAX_DAILY_LIMIT. */
+    val MAX_STEPS: Int get() = FINE_STEPS + (MAX_MINUTES - FINE_STEPS * STEP_MINUTES) / COARSE_STEP_MINUTES
+
+    /** Minimum step a budget or allowance slider may save (0 would mean 1m after codec clamping, or an always-true threshold). */
+    const val MIN_BUDGET_MINUTES = STEP_MINUTES
+
+    fun minutesFor(progress: Int): Int {
+        val p = progress.coerceIn(0, MAX_STEPS)
+        return if (p <= FINE_STEPS) {
+            p * STEP_MINUTES
+        } else {
+            FINE_STEPS * STEP_MINUTES + (p - FINE_STEPS) * COARSE_STEP_MINUTES
+        }
+    }
+
+    /** Nearest step for [minutes]; any positive value lands on at least 1 step so a budget never rounds to 0. */
+    fun progressFor(minutes: Int): Int {
+        val m = minutes.coerceIn(0, MAX_MINUTES)
+        val fineMax = FINE_STEPS * STEP_MINUTES
+        return when {
+            m == 0 -> 0
+            m <= fineMax -> ((m + STEP_MINUTES / 2) / STEP_MINUTES).coerceIn(1, FINE_STEPS)
+            else -> (FINE_STEPS + (m - fineMax + COARSE_STEP_MINUTES / 2) / COARSE_STEP_MINUTES).coerceIn(FINE_STEPS + 1, MAX_STEPS)
+        }
+    }
+
+    fun snapMinutes(minutes: Int): Int = minutesFor(progressFor(minutes))
 }
