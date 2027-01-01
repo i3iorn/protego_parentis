@@ -17,7 +17,7 @@ import java.time.Instant
 /**
  * The pieces of answering a request that more than one screen needs.
  *
- * [ParentInboxActivity] is where requests are answered in full — reason, note,
+ * [InboxActivity] is where requests are answered in full — reason, note,
  * history. The parent's dashboard carries a quick version of the same thing
  * (P2 of the 1.9.0 UX plan): the two requests closest to expiring, answerable
  * without opening anything. Sharing the settle-and-audit half here keeps the

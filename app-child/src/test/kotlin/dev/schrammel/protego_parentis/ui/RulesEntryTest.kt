@@ -84,7 +84,7 @@ class RulesEntryTest {
         RulesEntry.launch(activity)
 
         assertEquals(
-            RulesetPickerActivity::class.java.name,
+            ChildPickerActivity::class.java.name,
             shadowOf(activity).nextStartedActivity.component?.className,
         )
     }
@@ -96,8 +96,8 @@ class RulesEntryTest {
         RoleStore(context).choose(DeviceRole.PARENT)
 
         val picker = Robolectric.buildActivity(
-            RulesetPickerActivity::class.java,
-            RulesetPickerActivity.intent(context),
+            ChildPickerActivity::class.java,
+            ChildPickerActivity.rulesIntent(context),
         ).setup().get()
 
         clickRow(picker, "CHILD1")

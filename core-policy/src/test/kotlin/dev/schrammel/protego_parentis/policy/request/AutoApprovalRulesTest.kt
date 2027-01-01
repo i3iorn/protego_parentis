@@ -232,7 +232,7 @@ class AutoApprovalRulesTest {
             { rule.copy(id = "") },
         ).forEach { build ->
             try {
-                build()
+                org.junit.Assert.assertNotNull(build())
                 throw AssertionError("expected an invalid rule to be refused")
             } catch (_: IllegalArgumentException) {
                 // Expected.

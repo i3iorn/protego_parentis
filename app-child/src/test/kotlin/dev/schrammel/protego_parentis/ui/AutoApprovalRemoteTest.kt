@@ -59,10 +59,10 @@ class AutoApprovalRemoteTest {
         LocalDeviceId.useInTests("THISPHONE")
 
         val rows = homeSections(DeviceRole.CHILD) { true }.flatMap { it.rows }
-        val inbox = rows.indexOfFirst { it.destination == HomeDestination.REQUEST_INBOX }
+        val inbox = rows.indexOfFirst { it.destination == HomeDestination.REQUESTS }
         val auto = rows.indexOfFirst { it.destination == HomeDestination.AUTO_APPROVE }
 
-        assertTrue("the request inbox must be in the menu", inbox >= 0)
+        assertTrue("the requests row must be in the menu", inbox >= 0)
         assertTrue("the automatic answers must be in the menu", auto >= 0)
         assertEquals(
             "the requests and the automatic answers belong side by side",
@@ -95,14 +95,14 @@ class AutoApprovalRemoteTest {
     }
 
     @Test
-    fun `on the managed phone itself, both the request inbox and the automatic answers are offered`() {
+    fun `on the managed phone itself, both the requests and the automatic answers are offered`() {
         RoleStore(context).choose(DeviceRole.CHILD)
         LocalDeviceId.useInTests("THISPHONE")
 
         val destinations = homeSections(DeviceRole.CHILD) { true }
             .flatMap { it.rows }
             .map { it.destination }
-        assertTrue(HomeDestination.REQUEST_INBOX in destinations)
+        assertTrue(HomeDestination.REQUESTS in destinations)
         assertTrue(HomeDestination.AUTO_APPROVE in destinations)
     }
 }

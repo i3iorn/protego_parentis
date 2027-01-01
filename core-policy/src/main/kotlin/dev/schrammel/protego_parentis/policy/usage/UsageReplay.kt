@@ -63,7 +63,11 @@ data class ReplayResult(
  */
 object UsageReplay {
 
-    fun replay(events: List<RawUsageEvent>, untilMillis: Long): ReplayResult {
+    fun replay(
+        events: List<RawUsageEvent>,
+        untilMillis: Long,
+        windowStartMillis: Long = Long.MIN_VALUE,
+    ): ReplayResult {
         val totals = HashMap<String, Long>()
         val openedAt = HashMap<String, Long>()
 
@@ -75,7 +79,10 @@ object UsageReplay {
 
         fun close(pkg: String, at: Long) {
             val started = openedAt.remove(pkg) ?: return
-            val elapsed = at - started
+            // A session that began before the requested window only counts from
+            // the window start — cross-04:00 usage belongs to the new day for
+            // the part after 04:00, not the whole preceding evening.
+            val elapsed = at - maxOf(started, windowStartMillis)
             // Out-of-order timestamps would otherwise subtract time.
             if (elapsed > 0L) totals.merge(pkg, elapsed, Long::plus)
         }

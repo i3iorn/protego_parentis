@@ -24,8 +24,23 @@ import java.util.concurrent.TimeUnit
  */
 object MessageFragments {
 
-    private const val PREFIX = "F1:"
+    internal const val PREFIX = "F1:"
     private const val SEPARATOR = ':'
+
+    /**
+     * A single fragment's chunk cannot be larger than this. Legitimate senders
+     * split under the transport's envelope budget (currently 3,800 chars), so
+     * this is generous headroom — but without a cap a hostile publisher could
+     * put a whole 256 KiB relay line in one chunk and a 200-piece group would
+     * pin ~50 MB per group in [FragmentAssembler].
+     */
+    const val MAX_FRAGMENT_CHARS = 64 * 1024
+
+    /**
+     * A reassembled envelope's total budget. Large enough for a full app
+     * inventory plus sealing overhead, far below what could OOM a phone.
+     */
+    const val MAX_GROUP_CHARS = 512 * 1024
 
     /**
      * Room reserved for [PREFIX], the two numbers and their separators, on top
@@ -88,7 +103,7 @@ object MessageFragments {
         if (total <= 0 || index !in 0 until total) return null
 
         val chunk = rest.substring(thirdSep + 1)
-        if (chunk.isEmpty()) return null
+        if (chunk.isEmpty() || chunk.length > MAX_FRAGMENT_CHARS) return null
 
         return Fragment(groupId, index, total, chunk)
     }
@@ -130,9 +145,19 @@ class FragmentAssembler(
     private class Pending(val chunks: Array<String?>, val startedAt: Instant) {
         /** #249: set once two different fragments race for the same slot. */
         var poisoned = false
+
+        /** Total characters currently held in [chunks], bounded by MAX_GROUP_CHARS. */
+        var chars: Int = 0
     }
 
     private val pending = LinkedHashMap<String, Pending>()
+    private var totalPendingChars = 0
+
+    private fun removeGroup(groupId: String): Pending? {
+        val removed = pending.remove(groupId)
+        if (removed != null) totalPendingChars -= removed.chars
+        return removed
+    }
 
     /**
      * Feeds one wire string in.
@@ -142,11 +167,18 @@ class FragmentAssembler(
      * (or after refusing something malformed, oversized, or poisoned).
      */
     fun accept(wire: String): String? {
-        val fragment = MessageFragments.parse(wire) ?: return wire
+        val fragment = MessageFragments.parse(wire)
+        if (fragment == null) {
+            // A fragment-looking line that parse refused (oversized chunk,
+            // malformed header) must be dropped, not passed through as if it
+            // were a plain envelope — that would feed a hostile 256 KiB string
+            // straight into the crypto/open path.
+            return if (wire.startsWith(MessageFragments.PREFIX)) null else wire
+        }
         evictStale()
 
         if (fragment.total > MAX_FRAGMENTS_PER_GROUP) {
-            pending.remove(fragment.groupId)
+            removeGroup(fragment.groupId)
             return null
         }
 
@@ -159,7 +191,7 @@ class FragmentAssembler(
             // A group id reused with a different total: never legitimate, since
             // one publish call picks one total for all its pieces. Discard
             // rather than guess which total to believe.
-            pending.remove(fragment.groupId)
+            removeGroup(fragment.groupId)
             return null
         }
 
@@ -183,20 +215,33 @@ class FragmentAssembler(
             return null
         }
 
+        if (entry.chars + fragment.chunk.length > MessageFragments.MAX_GROUP_CHARS ||
+            totalPendingChars + fragment.chunk.length > MAX_PENDING_TOTAL_CHARS
+        ) {
+            removeGroup(fragment.groupId)
+            return null
+        }
+
         entry.chunks[fragment.index] = fragment.chunk
+        entry.chars += fragment.chunk.length
+        totalPendingChars += fragment.chunk.length
         if (entry.chunks.any { it == null }) return null
 
-        pending.remove(fragment.groupId)
+        removeGroup(fragment.groupId)
         return entry.chunks.joinToString("")
     }
 
     private fun evictStale() {
         val cutoff = now().minusMillis(maxAgeMillis)
-        pending.entries.removeAll { it.value.startedAt.isBefore(cutoff) }
+        val stale = pending.entries
+            .filter { it.value.startedAt.isBefore(cutoff) }
+            .map { it.key }
+        stale.forEach { removeGroup(it) }
     }
 
     private companion object {
         const val MAX_PENDING_GROUPS = 50
         const val MAX_FRAGMENTS_PER_GROUP = 200
+        const val MAX_PENDING_TOTAL_CHARS = 2 * 1024 * 1024
     }
 }

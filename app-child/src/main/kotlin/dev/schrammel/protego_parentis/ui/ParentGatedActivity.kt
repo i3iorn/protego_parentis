@@ -215,7 +215,7 @@ abstract class ParentGatedActivity : DementorActivity() {
     override fun onDestroy() {
         if (pinnedHere) {
             pinnedHere = false
-            pinnedActivities--
+            pinnedActivities = (pinnedActivities - 1).coerceAtLeast(0)
             if (pinnedActivities <= 0) ParentSession.unpin()
         }
         super.onDestroy()

@@ -7,11 +7,12 @@ import dev.schrammel.protego_parentis.AppRegistry.realtimeSync
 import dev.schrammel.protego_parentis.AppRegistry.restartLauncher
 import dev.schrammel.protego_parentis.AppRegistry.ruleMutationSink
 import dev.schrammel.protego_parentis.diagnostics.RestartLauncher
+import dev.schrammel.protego_parentis.dpc.BlockingVpnRestarter
+import dev.schrammel.protego_parentis.enforcement.BlockingVpnService
 import dev.schrammel.protego_parentis.enforcement.EnforcementService
 import dev.schrammel.protego_parentis.enforcement.NotificationUx
 import dev.schrammel.protego_parentis.enforcement.RealtimeSync
 import dev.schrammel.protego_parentis.rules.ChildStores
-import dev.schrammel.protego_parentis.sync.CrashReportPublisher
 import dev.schrammel.protego_parentis.sync.RealtimeSyncAdapter
 import dev.schrammel.protego_parentis.sync.core.RuleMutationSink
 import dev.schrammel.protego_parentis.ui.RealNotificationUx
@@ -21,9 +22,10 @@ import dev.schrammel.protego_parentis.ui.RealRestartLauncher
  * The app shell's composition root.
  *
  * Owns the handful of seams that would otherwise force a lower-level package
- * (`rules`, `ui`, `sync`, `setup`, `diagnostics`) to import a higher-level one
- * (`enforcement`, `ui`), just to poke it. [ruleMutationSink], [notificationUx],
- * [realtimeSync] and [restartLauncher] are wired once, here, to their one real
+ * (`rules`, `ui`, `sync`, `setup`, `diagnostics`, `dpc`) to import a
+ * higher-level one (`enforcement`, `ui`), just to poke it. [ruleMutationSink],
+ * [notificationUx], [realtimeSync], [restartLauncher] and
+ * [blockingVpnRestarter] are wired once, here, to their one real
  * implementation each — see their own doc comments for why each exists.
  *
  * Deliberately not a dependency-injection framework: one object, installed
@@ -44,10 +46,11 @@ object AppRegistry {
     lateinit var restartLauncher: RestartLauncher
 
     /**
-     * Null until [install] runs — the crash handler resolves it lazily, so a
-     * crash during installation still recovers; it just cannot publish yet.
+     * Rebuilds the per-app blocking tunnel so it re-reads the blocked app list
+     * (WF-4). Lives here because the tunnel service is in `enforcement`, which
+     * the `dpc` adapter cannot import back without closing a package cycle.
      */
-    var crashReportPublisher: CrashReportPublisher? = null
+    lateinit var blockingVpnRestarter: BlockingVpnRestarter
         private set
 
     /**
@@ -77,6 +80,6 @@ object AppRegistry {
         notificationUx = RealNotificationUx(appContext)
         realtimeSync = RealtimeSyncAdapter(appContext)
         restartLauncher = RealRestartLauncher()
-        crashReportPublisher = CrashReportPublisher(appContext)
+        blockingVpnRestarter = BlockingVpnRestarter { BlockingVpnService.restart(appContext) }
     }
 }

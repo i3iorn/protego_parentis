@@ -7,6 +7,7 @@ import dev.schrammel.protego_parentis.diagnostics.Diagnostics
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.security.PinAttempts
+import dev.schrammel.protego_parentis.security.PinCredentials
 import dev.schrammel.protego_parentis.security.PinLock
 import kotlin.time.Duration
 
@@ -73,11 +74,25 @@ class PinVerifier(
     /**
      * Stores [pin] as the new PIN and records the change. Callers verify any
      * existing PIN themselves before calling this — this only ever sets.
+     *
+     * Returns the newly generated or replacement recovery code in display form
+     * when one was written alongside the PIN, or null when the existing code
+     * was deliberately kept. The PIN and recovery code are committed in one
+     * synchronous preferences edit.
      */
-    fun setNewPin(pin: String) {
-        lock.set(pin)
+    fun setNewPin(
+        pin: String,
+        generateRecovery: Boolean = false,
+        replacementRecoveryCode: String? = null,
+    ): String? {
+        val shown = PinCredentials(appContext).setNewPin(
+            pinValue = pin,
+            generateRecovery = generateRecovery,
+            replacementRecoveryCode = replacementRecoveryCode,
+        )
         attempts.recordSuccess()
         Diagnostics.record(appContext, DiagnosticEvent.PIN_CHANGED)
         Audit.record(appContext, AuditActor.PARENT, AuditAction.PIN_CHANGED)
+        return shown
     }
 }

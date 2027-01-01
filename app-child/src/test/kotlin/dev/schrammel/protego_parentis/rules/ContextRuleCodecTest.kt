@@ -20,6 +20,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The wire format shared by [ContextRuleStore]'s local storage and
@@ -188,6 +189,32 @@ class ContextRuleCodecTest {
         val json = JSONObject().apply { put("kind", "fromTheFuture") }
 
         assertNull(ContextRuleCodec.decodeEffect(json))
+    }
+
+    @Test
+    fun `a budget effect with missing or non-positive minutes is dropped`() {
+        val missing = JSONObject().apply { put("kind", "budget") }
+        val zero = JSONObject().apply {
+            put("kind", "budget")
+            put("minutes", 0)
+        }
+        val huge = JSONObject().apply {
+            put("kind", "budget")
+            put("minutes", 99_999)
+        }
+
+        assertNull(ContextRuleCodec.decodeEffect(missing))
+        assertNull(ContextRuleCodec.decodeEffect(zero))
+        assertNull(ContextRuleCodec.decodeEffect(huge))
+    }
+
+    @Test
+    fun `a sub-minute budget encodes as one minute instead of an instant block`() {
+        val encoded = ContextRuleCodec.encodeEffect(
+            RuleEffect.SetBudget(WeeklyBudget.flat(30.seconds)),
+        )
+
+        assertEquals(1L, encoded.getLong("minutes"))
     }
 
     @Test

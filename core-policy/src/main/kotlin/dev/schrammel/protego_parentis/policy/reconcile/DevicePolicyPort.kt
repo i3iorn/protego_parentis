@@ -102,6 +102,16 @@ interface DevicePolicyPort {
     fun setAlwaysOnVpn(packageName: String?): Boolean
 
     /**
+     * Rebuilds the per-app blocking tunnel (WF-4) so it re-reads its app list.
+     *
+     * Android fixes the captured application set when the tunnel is established
+     * and offers no way to change it in place: a change to the network-blocked
+     * policy under a running tunnel has no effect until the service is asked to
+     * establish again. Returns false when the tunnel could not be rebuilt.
+     */
+    fun restartBlockingVpn(): Boolean
+
+    /**
      * The support messages currently registered with the platform, or nulls.
      *
      * Read before writing so the messages are only set when they differ, which is

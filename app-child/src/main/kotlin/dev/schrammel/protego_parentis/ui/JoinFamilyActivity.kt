@@ -29,6 +29,7 @@ import dev.schrammel.protego_parentis.sync.RealtimeSyncService
 import dev.schrammel.protego_parentis.sync.SyncConfigStore
 import dev.schrammel.protego_parentis.sync.SyncCoordinator
 import dev.schrammel.protego_parentis.sync.SyncGraph
+import dev.schrammel.protego_parentis.sync.SyncHealthCheck
 import dev.schrammel.protego_parentis.sync.SyncSettings
 import dev.schrammel.protego_parentis.sync.core.Band
 import dev.schrammel.protego_parentis.sync.core.FamilyExport
@@ -360,14 +361,18 @@ class JoinFamilyActivity : ParentGatedActivity() {
         // The same string, as a picture. Sized from the screen rather than fixed:
         // a code that is meant to be read by another phone's camera should be as
         // large as the card allows, and 320dp on a tablet is a stamp.
-        addView(
-            actionButton().apply {
-                setText(R.string.join_offer_nearby)
-                setOnClickListener {
-                    startActivity(LanOfferActivity.intent(this@JoinFamilyActivity))
-                }
-            },
-        )
+        // Handing the family to a nearby phone is a parent action, never part
+        // of the read-only view — LanOfferActivity also gates itself on the PIN.
+        if (canEdit) {
+            addView(
+                actionButton().apply {
+                    setText(R.string.join_offer_nearby)
+                    setOnClickListener {
+                        startActivity(LanOfferActivity.intent(this@JoinFamilyActivity))
+                    }
+                },
+            )
+        }
 
         token?.let(FamilyTokens::encode)?.let { code ->
             val side = (resources.displayMetrics.widthPixels * QR_SCREEN_FRACTION).toInt()
@@ -466,6 +471,11 @@ class JoinFamilyActivity : ParentGatedActivity() {
                 )
                 return@setOnClickListener
             }
+            val strength = PassphraseStrength.assess(passphrase)
+            if (strength is PassphraseVerdict.Unusable) {
+                input.error = refusalText(strength.why)
+                return@setOnClickListener
+            }
             val settings = config.load()
             val envelope = runCatching {
                 FamilyExports.seal(
@@ -535,59 +545,27 @@ class JoinFamilyActivity : ParentGatedActivity() {
             .show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val body = pendingRestore ?: return@setOnClickListener
-            val export = runCatching {
-                FamilyExports.open(body, input.text.toString())
-            }.getOrNull()
-            when {
-                export == null -> input.error = getString(R.string.restore_open_failed)
-                !config.canKeepSecrets() -> {
+            val familyRestore = FamilyRestore(
+                FamilyRestore.AndroidEffects(this, config, sync, NightscoutStore(this)),
+            )
+            when (familyRestore.openAndApply(body, input.text.toString())) {
+                FamilyRestore.Outcome.CANNOT_OPEN -> input.error = getString(R.string.restore_open_failed)
+                FamilyRestore.Outcome.NO_KEYSTORE -> {
                     dialog.dismiss()
                     toast(R.string.join_no_keystore)
                 }
-                else -> {
+                FamilyRestore.Outcome.ROLLED_BACK -> {
+                    input.error = getString(R.string.restore_apply_failed)
+                }
+                FamilyRestore.Outcome.RESTORED -> {
                     dialog.dismiss()
                     pendingRestore = null
-                    restore(export)
+                    reachabilityWarning = null
+                    toast(R.string.restore_done, Toast.LENGTH_LONG)
+                    render()
                 }
             }
         }
-    }
-
-    /**
-     * Joins the family the export describes.
-     *
-     * Identical in effect to typing the code and the passphrase by hand: the
-     * phone arrives as a new device — the export carries no signing key — and
-     * waits in the enrolment queue like any other newcomer.
-     */
-    private fun restore(export: FamilyExport) {
-        sync.join(export.token, export.passphrase)
-        config.saveCredentials(
-            token = export.relayToken.takeIf { it.isNotBlank() },
-            username = export.relayUsername.takeIf { it.isNotBlank() },
-            password = export.relayPassword.takeIf { it.isNotBlank() },
-        )
-        export.deviceName.trim().takeIf { it.isNotBlank() }?.let { config.deviceName = it }
-        // The glucose entry is sealed with the device key on this phone, so it
-        // cannot simply be restored — the token has to come from the export and
-        // be re-sealed here. An empty pair means the old phone had none.
-        val glucose = NightscoutStore(this)
-        if (export.glucoseBaseUrl.isNotBlank() && export.glucoseToken.isNotBlank()) {
-            glucose.save(export.glucoseBaseUrl, export.glucoseToken)
-        } else {
-            glucose.clear()
-        }
-        Audit.record(
-            context = this,
-            actor = AuditActor.PARENT,
-            action = AuditAction.SYNC_CONFIGURED,
-            after = Audit.flag(true),
-        )
-        sync.announceSelf(force = true)
-        RealtimeSyncService.start(this)
-        reachabilityWarning = null
-        toast(R.string.restore_done, Toast.LENGTH_LONG)
-        render()
     }
 
     /** Sets a form error that stays on screen, unlike a toast that is gone by the time someone looks. */
@@ -715,6 +693,11 @@ class JoinFamilyActivity : ParentGatedActivity() {
 
         formError.visibility = View.GONE
         sync.join(token, passphrase)
+        // A fresh family gets fresh health counters. Without this the failure
+        // tallies and alert flags left over from the previous family would
+        // carry into the new one, suppressing alerts about a relay that has
+        // been quiet since before the phone was ever a member of it (#404).
+        SyncHealthCheck(this).reset()
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,

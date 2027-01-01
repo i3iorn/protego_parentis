@@ -219,12 +219,9 @@ enum class SyncMessageType {
      * [DIAGNOSTICS_REQUESTED], the same as [APP_INVENTORY] only answers
      * [APP_INVENTORY_REQUESTED].
      *
-     * Deliberately excludes the raw crash stack trace
+     * Deliberately excludes the local crash detail
      * `dev.schrammel.protego_parentis.diagnostics.CrashCapture` holds — that
-     * one can name a rule, a category or a place, and this app's local
-     * "diagnostics" screen already keeps it out of the shareable log for
-     * exactly that reason. Carrying it here too is a real, separate feature
-     * with its own privacy trade-off, not an oversight.
+     * one is redacted and encrypted on the phone and never transmitted at all.
      */
     DIAGNOSTICS_REPORT,
 

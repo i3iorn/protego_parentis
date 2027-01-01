@@ -1,10 +1,9 @@
 package dev.schrammel.protego_parentis.setup
 
-import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
-import android.util.TypedValue
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -13,8 +12,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.schrammel.protego_parentis.AppRegistry
+import dev.schrammel.protego_parentis.ProvisioningDisclosure
 import dev.schrammel.protego_parentis.ui.DementorActivity
-import androidx.core.content.edit
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.PinLock
@@ -119,6 +118,10 @@ class ComplianceActivity : DementorActivity() {
         finish()
     }
 
+    companion object {
+        fun intent(context: Context) = Intent(context, ComplianceActivity::class.java)
+    }
+
 }
 
 /**
@@ -131,19 +134,12 @@ class ComplianceActivity : DementorActivity() {
  */
 class DisclosureRecord(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("disclosure", Context.MODE_PRIVATE)
+    private val context = context.applicationContext
 
     /** Written synchronously: this is compliance evidence, not a UI preference. */
-    @SuppressLint("ApplySharedPref")
     fun markAcknowledged(at: Long = System.currentTimeMillis()) {
-        prefs.edit(commit = true) { putLong(KEY_ACKNOWLEDGED_AT, at) }
+        ProvisioningDisclosure.markAcknowledged(context, at)
     }
 
-    fun acknowledgedAt(): Long? =
-        prefs.getLong(KEY_ACKNOWLEDGED_AT, 0L).takeIf { it > 0L }
-
-    private companion object {
-        const val KEY_ACKNOWLEDGED_AT = "acknowledged_at"
-    }
+    fun acknowledgedAt(): Long? = ProvisioningDisclosure.acknowledgedAt(context)
 }

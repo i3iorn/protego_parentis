@@ -57,8 +57,12 @@ object ParentSession {
      * that moment rather than from whenever they entered the PIN, which could
      * be long past. Without this, a long edit locks the phone the instant it
      * is left, and the user re-types a PIN they just proved they know.
+     *
+     * A no-op once [lock] has ended the pin: closing or tearing down a pinned
+     * screen after an explicit Lock must not bring the session back.
      */
     fun unpin() {
+        if (!pinned) return
         pinned = false
         unlock()
     }

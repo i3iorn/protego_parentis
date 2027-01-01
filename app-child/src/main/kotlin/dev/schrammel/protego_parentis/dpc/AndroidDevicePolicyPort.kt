@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.diagnostics.DiagnosticEvent
 import dev.schrammel.protego_parentis.diagnostics.Diagnostics
 import dev.schrammel.protego_parentis.model.PackageName
@@ -213,6 +214,20 @@ class AndroidDevicePolicyPort(context: Context) : DevicePolicyPort {
         true
     }.getOrElse { error ->
         Log.w(TAG, "Could not set the always-on VPN", error)
+        false
+    }
+
+    /**
+     * Rebuilds the blocking tunnel (WF-4).
+     *
+     * Through [AppRegistry.blockingVpnRestarter] rather than importing the
+     * service: `BlockingVpnService` lives in `enforcement`, which already
+     * imports this package, and the package graph test refuses that cycle.
+     */
+    override fun restartBlockingVpn(): Boolean = runCatching {
+        AppRegistry.blockingVpnRestarter.restart()
+    }.getOrElse { error ->
+        Log.w(TAG, "Could not restart the blocking VPN", error)
         false
     }
 

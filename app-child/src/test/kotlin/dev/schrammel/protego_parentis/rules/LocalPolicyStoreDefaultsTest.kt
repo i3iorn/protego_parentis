@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.rules
 
 import android.content.Context
 import dev.schrammel.protego_parentis.model.ChildId
+import dev.schrammel.protego_parentis.model.Defaults
 import dev.schrammel.protego_parentis.model.Policy
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -86,5 +87,29 @@ class LocalPolicyStoreDefaultsTest {
         assertEquals(loaded.version, store.version)
         assertEquals(loaded.timeZone, store.timeZone)
         assertEquals(loaded.dayBoundaryHour, store.dayBoundaryHour)
+    }
+
+    /** `dayBoundaryHour` is now read from preferences, so it is configurable instead of always `Defaults.DAY_BOUNDARY_HOUR`. */
+    @Test
+    fun `day boundary hour defaults to the model default`() {
+        assertEquals(Defaults.DAY_BOUNDARY_HOUR, store().dayBoundaryHour)
+        assertEquals(Defaults.DAY_BOUNDARY_HOUR, store().load().dayBoundaryHour)
+    }
+
+    @Test
+    fun `a changed day boundary hour is remembered`() {
+        store().dayBoundaryHour = 22
+
+        assertEquals(22, LocalPolicyStore(context).dayBoundaryHour)
+        assertEquals(22, LocalPolicyStore(context).load().dayBoundaryHour)
+    }
+
+    @Test
+    fun `an out-of-range day boundary hour is clamped, never allowed to break the policy`() {
+        store().dayBoundaryHour = 24
+        assertEquals(23, store().dayBoundaryHour)
+
+        store().dayBoundaryHour = -1
+        assertEquals(0, store().dayBoundaryHour)
     }
 }

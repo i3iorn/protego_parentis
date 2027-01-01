@@ -295,7 +295,7 @@ class PolicyReplication(context: Context) {
             blockedPackages = members("$root/$PATH_BLOCKED"),
             hiddenPackages = members("$root/$PATH_HIDDEN"),
             networkBlockedPackages = members("$root/$PATH_NETWORK_BLOCKED"),
-            installPolicy = value(PATH_INSTALL_POLICY) ?: InstallPolicy.NOTIFY.name,
+            installPolicy = value(PATH_INSTALL_POLICY) ?: InstallPolicy.GATED.name,
             installWindowUntil = value(PATH_INSTALL_WINDOW)?.toLongOrNull(),
             webFilterProfile = value(PATH_WEB_PROFILE) ?: DnsProfile.OFF.name,
             webFilterCustomHost = value(PATH_WEB_CUSTOM_HOST).orEmpty(),

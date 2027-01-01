@@ -60,7 +60,7 @@ object BluetoothConnections {
         // A system broadcast, so it still arrives with the receiver not exported.
         ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         seed(appContext)
-        return { runCatching { appContext.unregisterReceiver(receiver) } }
+        return { try { appContext.unregisterReceiver(receiver) } catch (_: Exception) {} }
     }
 
     /** What was already connected before the broadcasts started arriving. */
@@ -73,7 +73,7 @@ object BluetoothConnections {
                     context,
                     object : BluetoothProfile.ServiceListener {
                         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                            runCatching { proxy.connectedDevices.forEach { onConnected(it.address) } }
+                            try { proxy.connectedDevices.forEach { onConnected(it.address) } } catch (_: Exception) {}
                             adapter.closeProfileProxy(profile, proxy)
                         }
 

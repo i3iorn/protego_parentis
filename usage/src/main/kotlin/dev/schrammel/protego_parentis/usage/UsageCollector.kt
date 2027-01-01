@@ -14,6 +14,8 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.time.Duration
 
+private const val LOOKBACK_MILLIS = 24L * 60 * 60 * 1000
+
 /** Usage for the current policy day, plus whatever is on screen right now. */
 data class CollectedUsage(
     val snapshot: UsageSnapshot,
@@ -45,7 +47,7 @@ class UsageCollector(context: Context) {
         val day = PolicyClock.policyDay(now, policy.timeZone, policy.dayBoundaryHour)
         val dayStart = PolicyClock.dayStart(day, policy.timeZone, policy.dayBoundaryHour)
 
-        return snapshotFor(policy, day, dayStart.toEpochMilli(), now.toEpochMilli())
+        return snapshotFor(day, dayStart.toEpochMilli(), now.toEpochMilli())
     }
 
     /**
@@ -59,26 +61,27 @@ class UsageCollector(context: Context) {
         val start = PolicyClock.dayStart(day, policy.timeZone, policy.dayBoundaryHour)
         val end = PolicyClock.dayEnd(day, policy.timeZone, policy.dayBoundaryHour)
 
-        return snapshotFor(policy, day, start.toEpochMilli(), end.toEpochMilli()).snapshot
+        return snapshotFor(day, start.toEpochMilli(), end.toEpochMilli()).snapshot
     }
 
     private fun snapshotFor(
-        policy: Policy,
         day: LocalDate,
         fromMillis: Long,
         toMillis: Long,
     ): CollectedUsage {
         val replayed = UsageReplay.replay(
-            events = readEvents(fromMillis, toMillis),
+            // Look back before the window so a session already foreground at the
+            // 04:00 boundary is still open when the replay starts; the replay
+            // clips that session's start to `fromMillis`.
+            events = readEvents(fromMillis - LOOKBACK_MILLIS, toMillis),
             untilMillis = toMillis,
+            windowStartMillis = fromMillis,
         )
 
-        // Safety-exempt apps do not count against the device budget — a long call
-        // must not eat the day's screen time.
-        val deviceTotal = replayed.totals
-            .filterKeys { !policy.isSafetyExempt(it) }
-            .values
-            .fold(Duration.ZERO, Duration::plus)
+        // Every foreground minute counts, including time in apps that rules
+        // exempt now or later. An exemption frees an app from being restricted;
+        // it cannot retroactively erase the usage that already hit the budget.
+        val deviceTotal = replayed.totals.values.fold(Duration.ZERO, Duration::plus)
 
         return CollectedUsage(
             snapshot = UsageSnapshot(day, deviceTotal, replayed.totals),

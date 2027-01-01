@@ -11,10 +11,15 @@ import dev.schrammel.protego_parentis.enforcement.EnforcementService
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
+import dev.schrammel.protego_parentis.model.Condition
+import dev.schrammel.protego_parentis.model.ContextRule
 import dev.schrammel.protego_parentis.model.PackageName
 import dev.schrammel.protego_parentis.model.Place
 import dev.schrammel.protego_parentis.model.PlaceId
+import dev.schrammel.protego_parentis.model.RuleEffect
+import dev.schrammel.protego_parentis.model.RuleTarget
 import dev.schrammel.protego_parentis.rules.Feature
+import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.rules.PolicySnapshot
 import dev.schrammel.protego_parentis.rules.TargetLabels
 import dev.schrammel.protego_parentis.rules.applySnapshot
@@ -24,8 +29,10 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_LONGITUDE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_MINUTES
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PACKAGE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PLACE
+import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RADIUS
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RECIPIENT_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 import dev.schrammel.protego_parentis.usage.InstalledApps
@@ -164,6 +171,23 @@ internal class ChildCommandHandler(
 
         val label = InstalledApps(appContext).labelFor(PackageName(packageName))
         AppRegistry.childStores.policy.setBlocked(packageName, blocked)
+        // Also write the same ContextRule that AppControlActivity.decide writes, so
+        // PolicyEngine enforces the block via ContextRules (not legacy sets).
+        val blockId = MigratedRuleIds.appBlock(PackageName(packageName))
+        val rule = if (blocked) {
+            ContextRule(
+                id = blockId,
+                name = appContext.getString(dev.schrammel.protego_parentis.R.string.apps_title),
+                enabled = true,
+                condition = Condition.Always,
+                effect = RuleEffect.Block(hidden = false),
+                target = RuleTarget.Apps(setOf(PackageName(packageName))),
+            )
+        } else {
+            null
+        }
+        if (rule != null) AppRegistry.childStores.contextRules.upsert(rule)
+        else AppRegistry.childStores.contextRules.delete(blockId)
         AppRegistry.childStores.appReview.markReviewed(packageName)
         Audit.record(
             context = appContext,
@@ -172,10 +196,6 @@ internal class ChildCommandHandler(
             subject = label,
             after = Audit.flag(blocked),
         )
-        // setBlocked is a LocalPolicyStore write, which kicks enforcement itself.
-        // The app sat in "new arrivals" waiting on this; without a notification
-        // the only way to learn it was reviewed is to notice it now works (or
-        // does not) and go looking for why.
         notifier.notifyAppDecided(label, blocked)
         return true
     }
@@ -188,6 +208,15 @@ internal class ChildCommandHandler(
      * the feature within a day.
      */
     fun applyBonus(message: SyncMessage): Boolean {
+        // Addressed to one phone in a topic every managed phone hears. A
+        // grant meant for a sibling is not refused as an error and not
+        // applied as a windfall — it simply is not this phone's message.
+        // No recipient field is the legacy form from older builds, which
+        // every phone applied; keeping that behaviour is what lets a new
+        // parent phone still grant time to a phone that has not updated.
+        val recipient = message.field(FIELD_RECIPIENT_DEVICE)
+        if (recipient != null && recipient != LocalDeviceId.current()) return false
+
         val minutes = message.longField(FIELD_MINUTES)?.toInt()?.takeIf { it > 0 } ?: return false
         val target = SyncTargets.decode(message.field(FIELD_TARGET)) ?: return false
 

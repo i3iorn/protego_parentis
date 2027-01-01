@@ -38,7 +38,7 @@ class DayDetailActivity : DementorActivity() {
 
         column.addView(screenTitle(formatDayLabel(day.policyDay)))
         column.addView(bodyText(formatDuration(day.deviceTotal) + " " + getString(R.string.day_detail_total)))
-        column.addView(title(getString(R.string.day_detail_by_app), 20f))
+        column.addView(subHeading(getString(R.string.day_detail_by_app), R.style.TextAppearance_Dementor_Subtitle))
         val sorted = day.byPackage.toList().sortedByDescending { it.second }
         if (sorted.isEmpty()) {
             column.addView(bodyText(getString(R.string.day_detail_none)))
@@ -56,12 +56,6 @@ class DayDetailActivity : DementorActivity() {
         val month = it.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())
         "$weekday ${it.dayOfMonth} $month"
     } ?: getString(R.string.day_detail_unknown)
-
-    private fun title(text: String, size: Float) = TextView(this).apply {
-        this.text = text
-        textSize = size
-        setPadding(0, dimen(R.dimen.space_xl), 0, dimen(R.dimen.space_xxs))
-    }
 
     companion object {
         const val EXTRA_DAY = "day"

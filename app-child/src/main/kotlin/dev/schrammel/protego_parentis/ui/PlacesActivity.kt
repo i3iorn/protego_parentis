@@ -10,6 +10,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.text.InputType
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,6 +20,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.context.PlaceWatcher
 import dev.schrammel.protego_parentis.model.Place
 import dev.schrammel.protego_parentis.model.PlaceId
 import dev.schrammel.protego_parentis.model.PlaceRef
@@ -40,6 +42,15 @@ import java.util.UUID
  * neither phone is — always goes out as a
  * [dev.schrammel.protego_parentis.sync.core.SyncMessageType.PLACE_CREATE_REQUESTED]
  * for the managed phone to actually create.
+ *
+ * On the managed phone itself this screen also carries the arrivals toggle
+ * that used to be a whole screen of its own: a family
+ * names a place once, can make a rule about it, and decides in the same
+ * place whether this phone announces arriving at it. The toggle is local —
+ * [ContextRuleStore] directly, never [target] — because it describes what
+ * *this* device tells a parent about itself, so it is only offered when
+ * [target] is this phone. That distinction is the one the whole location
+ * design rests on: an arrival sends a *name*, and never a position.
  */
 class PlacesActivity : RuleScopedActivity() {
     /**
@@ -52,12 +63,7 @@ class PlacesActivity : RuleScopedActivity() {
 
     override fun render() {
         column.removeAllViews()
-        column.addView(
-            TextView(this).apply {
-                setText(R.string.places_title)
-                styleAs(R.style.TextAppearance_Dementor_Title)
-            },
-        )
+        column.addView(screenTitle(getString(R.string.places_title)))
         column.addView(
             TextView(this).apply {
                 setText(R.string.places_explainer)
@@ -66,7 +72,37 @@ class PlacesActivity : RuleScopedActivity() {
         )
         if (!canEdit) column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
 
+        // Only this phone can announce its own arrivals (#86) — a parent
+        // editing a child's places remotely has no such toggle to offer.
+        if (target.isOwnDevice) arrivalsSection()
+
         if (target.isOwnDevice) renderLocal() else renderRemote()
+    }
+
+    /**
+     * Whether this phone tells parents about arrivals at its saved places.
+     *
+     * Always local — [ContextRuleStore] directly, never [target] — because it
+     * describes what *this* device tells a parent about itself. Shown only on
+     * the managed phone's own screen (see [render]).
+     */
+    private fun arrivalsSection() {
+        val settings = AppRegistry.childStores.contextRules
+        column.addView(bodyText(getString(R.string.places_alerts_hint)))
+        column.addView(
+            CheckBox(this).apply {
+                tag = TAG_ARRIVALS_TOGGLE
+                setText(R.string.places_alerts_enable)
+                isChecked = settings.announceArrivals
+                isEnabled = canEdit
+                setOnCheckedChangeListener { _, wanted ->
+                    settings.announceArrivals = wanted
+                    // Forget where the phone was, so switching this on does not
+                    // immediately announce an arrival at wherever it already is.
+                    PlaceWatcher(this@PlacesActivity).reset()
+                }
+            },
+        )
     }
 
     // ---------- the managed phone editing its own places: unchanged, coordinates and all ----------
@@ -439,6 +475,9 @@ class PlacesActivity : RuleScopedActivity() {
         private const val REQUEST_LOCATION = 12
         private const val DEFAULT_RADIUS_METRES = 150
         private const val MAX_RADIUS_METRES = 5000
+
+        /** Stable tag so tests address the arrivals toggle by role, not label. */
+        internal const val TAG_ARRIVALS_TOGGLE = "places_arrivals_toggle"
 
         fun intent(context: Context, childId: DeviceId? = null) =
             RuleTargets.putExtra(Intent(context, PlacesActivity::class.java), childId)

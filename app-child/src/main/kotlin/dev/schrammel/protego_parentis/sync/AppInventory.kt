@@ -80,6 +80,19 @@ class AppInventoryStore(context: Context) {
     fun receivedAt(childId: DeviceId): Instant? =
         prefs.instantOrNull(KEY_RECEIVED_AT_PREFIX + childId.value)
 
+    /** Removes every cached child inventory, because none of those phones are
+     * ours anymore after leaving a family. */
+    fun forgetAll() {
+        val toRemove = prefs.all.keys.filter {
+            it.startsWith(KEY_APPS_PREFIX) || it.startsWith(KEY_RECEIVED_AT_PREFIX)
+        }
+        prefs.edit {
+            toRemove.forEach { key ->
+                remove(key)
+            }
+        }
+    }
+
     private companion object {
         const val FILE_NAME = "app_inventory"
         const val KEY_APPS_PREFIX = "apps/"

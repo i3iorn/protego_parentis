@@ -352,7 +352,11 @@ class AppControlActivity : RuleScopedActivity() {
     internal fun blockRuleId(pkg: PackageName) = blockRuleIdFor(pkg)
 
     private fun decide(app: AppInfo, blocked: Boolean, wasNew: Boolean) {
-        val store = contextRuleRuleStore(this, target)
+            if (wasNew && !canEdit) {
+                requestUnlock { decide(app, blocked, wasNew) }
+                return
+            }
+            val store = contextRuleRuleStore(this, target)
         val id = blockRuleId(app.pkg)
         val rule = if (blocked) {
             ContextRule(

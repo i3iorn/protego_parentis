@@ -203,7 +203,7 @@ class DiagnosticsActivity : DementorActivity() {
                                     R.string.diagnostics_clear,
                                 ) {
                                     Diagnostics.clear(this@DiagnosticsActivity)
-                                    CrashCapture.clear(this@DiagnosticsActivity)
+                                    CrashCapture(this@DiagnosticsActivity).clear()
                                     text.text = logText()
                                 }
                             }
@@ -223,14 +223,11 @@ class DiagnosticsActivity : DementorActivity() {
 
     /**
      * The one thing [Diagnostics]' own closed-set log cannot say: what an
-     * evaluation failure actually threw. See [CrashCapture]'s own doc
-     * comment for why this exists as a separate, clearly-labelled card
-     * rather than folded into the shareable log above — the log's whole
-     * design promise is "nothing free-form", and a raw stack trace is
-     * exactly that.
+     * evaluation failure actually threw, redacted to class names and code
+     * locations and decrypted from its sealed local store. See [CrashCapture].
      */
     private fun renderCrashCard(column: LinearLayout) {
-        val trace = CrashCapture.lastEvaluationFailure(this) ?: return
+        val trace = CrashCapture(this).lastEvaluationFailure() ?: return
         column.addView(
             card {
                 addView(
@@ -328,7 +325,7 @@ class DiagnosticsActivity : DementorActivity() {
     private fun share() {
         // Plain text in the intent rather than a file: nothing is written to
         // shared storage, and the user picks the destination themselves.
-        val crash = CrashCapture.lastEvaluationFailure(this)
+        val crash = CrashCapture(this).lastEvaluationFailure()
         val text = if (crash == null) {
             logText()
         } else {

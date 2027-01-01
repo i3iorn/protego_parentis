@@ -53,6 +53,7 @@ class ContextRulesActivityTest {
 
     @Before
     fun setUp() {
+        Background.useDirectDispatcherForTests()
         RoleStore(context).choose(DeviceRole.CHILD)
         LocalDeviceId.useInTests("THISPHONE")
         ParentSession.unlock()
@@ -60,6 +61,7 @@ class ContextRulesActivityTest {
 
     @After
     fun tearDown() {
+        Background.restoreDispatcherForTests()
         RosterStore(context).forgetAll()
         rules().rules = emptyList()
         LocalDeviceId.useInTests(null)
@@ -95,11 +97,9 @@ class ContextRulesActivityTest {
 
     private fun awaitRendered(activity: ContextRulesActivity) {
         val title = context.getString(R.string.context_title)
-        val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline) {
+        repeat(20) {
             ShadowLooper.idleMainLooper()
             if (findText(activity, title) != null) return
-            Thread.sleep(10)
         }
     }
 
@@ -346,13 +346,11 @@ class ContextRulesActivityTest {
         )
     }
 
-    /** [toggleEnabled] rewrites the screen on a background thread; wait for it. */
+    /** [toggleEnabled] rewrites the screen via Background; it is direct in tests, then posted. */
     private fun findDescriptionAfterRerender(activity: android.app.Activity, description: String): View {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline) {
+        repeat(20) {
             ShadowLooper.idleMainLooper()
             findDescription(activity, description)?.let { return it }
-            Thread.sleep(10)
         }
         throw AssertionError("no view described \"$description\" appeared after the screen re-read")
     }

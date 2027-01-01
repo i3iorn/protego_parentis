@@ -74,6 +74,10 @@ Nothing in this app sends anything to the developer, at any time, for any reason
 </ul>
 <p>All of this is worked out on the device and stored on the device. It is
 readable by the person using that phone, in the app, at any time.</p>
+<p>Crash details also stay on that phone: stack traces are reduced to exception
+class names and app code locations (messages and arguments are dropped), sealed
+with the Android Keystore, and never sent to us, a relay or a parent phone. The
+app has no crash-reporting service.</p>
 
 <h2>What is never collected</h2>
 <p>The app does not read, store or transmit: messages, photos, keystrokes, screen
@@ -159,8 +163,10 @@ for advertising. There is no advertising in this app.</p>
 
 <h2>Third parties</h2>
 <p>None. The app contains no analytics, no crash reporting service, no advertising
-SDK and no social SDK. Its only network connection is to the relay the family
-chose, carrying encrypted family messages.</p>
+SDK and no social SDK. Its primary network connection is to the relay the family
+chose (carrying encrypted family messages), but it also connects to Nightscout's
+glucose server (`NightscoutActivity`, `NightscoutClient`) to read blood-glucose
+data from each phone — see [play/data-safety.md].</p>
 
 <h2>How long data is kept, and how to delete it</h2>
 <ul>
@@ -186,8 +192,10 @@ chose, carrying encrypted family messages.</p>
       notified of every position request. No coordinates leave the phone for any
       other reason.</li>
   <li><strong>See all installed apps</strong> — to show the family which apps are
-      on the phone, apply per-app limits, and flag newly installed apps. The list
-      never leaves the device.</li>
+      on the phone, apply per-app limits, and flag newly installed apps. The app
+      inventory — package name and display label only, no usage or icons — is
+      sent to the family's other phones when a parent requests it (and a newly
+      installed app's package name and label is reported the same way).</li>
   <li><strong>Camera</strong> — used for one thing: reading a family code off
       another phone's screen when joining. Frames are decoded in memory and
       discarded. Nothing is photographed, saved or sent, and the permission is

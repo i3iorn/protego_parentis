@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.update
 
 import android.content.Context
 import androidx.core.content.edit
+import java.io.File
 
 /** A verified update, downloaded by [UpdateCheckWorker], and its version name. */
 data class PendingUpdate(val apkPath: String, val versionName: String)
@@ -22,6 +23,13 @@ class PendingUpdateStore(context: Context) {
         get() {
             val path = prefs.getString(KEY_PATH, null) ?: return null
             val versionName = prefs.getString(KEY_VERSION_NAME, null) ?: return null
+            if (!File(path).exists()) {
+                prefs.edit {
+                    remove(KEY_PATH)
+                    remove(KEY_VERSION_NAME)
+                }
+                return null
+            }
             return PendingUpdate(path, versionName)
         }
         set(value) = prefs.edit {

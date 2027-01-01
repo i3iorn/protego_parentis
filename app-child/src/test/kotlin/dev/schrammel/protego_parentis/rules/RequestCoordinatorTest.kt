@@ -3,11 +3,15 @@ package dev.schrammel.protego_parentis.rules
 import android.content.Context
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
+import dev.schrammel.protego_parentis.model.AutoApproval
+import dev.schrammel.protego_parentis.model.AutoApprovalWindow
 import dev.schrammel.protego_parentis.model.GrantTarget
 import dev.schrammel.protego_parentis.model.Request
 import dev.schrammel.protego_parentis.model.RequestId
 import dev.schrammel.protego_parentis.model.RequestState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,5 +75,42 @@ class RequestCoordinatorTest {
         Audit.awaitIdle()
 
         assertEquals(1, Audit.entries(context).count { it.action == AuditAction.REQUEST_EXPIRED })
+    }
+
+    /**
+     * POL-1: The cap binds only if the coordinator can see which rule answered
+     * each past request, so the integration goes through the store rather than
+     * just the in-memory history.
+     */
+    @Test
+    fun `a maxPerWindow one rule sends the second ask to a person`() {
+        val now = Instant.now()
+        FeatureFlags(context).setEnabled(Feature.REQUESTS, true)
+        FeatureFlags(context).setEnabled(Feature.AUTO_APPROVE, true)
+        AutoApprovalStore(context).upsert(
+            AutoApproval(
+                id = "one-a-day",
+                name = "One a day",
+                maxAmount = 15.minutes,
+                maxPerWindow = 1,
+                window = AutoApprovalWindow.WEEK,
+            ),
+        )
+
+        val first = coordinator().submit(GrantTarget.Device, 15.minutes, "homework", now)
+        assertNotNull(first)
+        assertEquals(RequestState.APPROVED, first!!.state)
+        assertEquals("one-a-day", first.autoApprovedBy)
+
+        val second = coordinator().submit(
+            GrantTarget.Device,
+            15.minutes,
+            "more homework",
+            now.plusSeconds(60),
+        )
+        assertNotNull(second)
+        assertEquals(RequestState.PENDING, second!!.state)
+        assertNull(second.decidedBy)
+        assertNull(second.autoApprovedBy)
     }
 }

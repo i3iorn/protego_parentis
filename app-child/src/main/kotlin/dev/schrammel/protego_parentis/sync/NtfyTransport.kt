@@ -178,6 +178,7 @@ class NtfyTransport(
      */
     internal fun readEnvelopes(reader: BufferedReader): List<String> {
         val messages = mutableListOf<String>()
+        var totalChars = 0
         while (messages.size < MAX_MESSAGES_PER_POLL) {
             val line = when (val result = readBoundedLine(reader, MAX_LINE_CHARS)) {
                 LineResult.EndOfStream -> break
@@ -193,6 +194,8 @@ class NtfyTransport(
             val json = runCatching { JSONObject(line) }.getOrNull() ?: continue
             if (json.optString(FIELD_EVENT) != EVENT_MESSAGE) continue
             val message = json.optString(FIELD_MESSAGE).takeIf(String::isNotBlank) ?: continue
+            if (totalChars + message.length > MAX_POLL_CHARS) break
+            totalChars += message.length
             messages += message
         }
         return messages
@@ -286,6 +289,9 @@ class NtfyTransport(
          * trouble the heap.
          */
         const val MAX_LINE_CHARS = 262_144
+
+        /** Aggregate character budget for one poll's envelopes. */
+        const val MAX_POLL_CHARS = 2 * 1024 * 1024
 
         /**
          * The budget [dev.schrammel.protego_parentis.sync.core.MessageFragments]

@@ -79,7 +79,7 @@ class NightscoutStore(context: Context) {
     private fun putInstant(key: String, value: Instant?) =
         prefs.edit { putInstant(key, value) }
 
-    private companion object {
+    companion object {
         const val FILE_NAME = "nightscout"
         const val KEY_URL = "url"
         const val KEY_TOKEN_SEALED = "token_sealed"

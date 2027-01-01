@@ -72,7 +72,10 @@ object UpdateChecker {
             Diagnostics.record(context, DiagnosticEvent.UPDATE_CHECK_FAILED)
             return UpdateOutcome.CHECK_FAILED
         }
-        if (!manifest.isNewerThan(appVersionCode(context))) return UpdateOutcome.UP_TO_DATE
+        if (!manifest.isNewerThan(appVersionCode(context))) {
+            clearPendingUpdate(context, pendingUpdateStore)
+            return UpdateOutcome.UP_TO_DATE
+        }
 
         val apkFile = File(context.cacheDir, "update-${manifest.versionCode}.apk")
         if (!source.downloadApk(manifest, apkFile)) {
@@ -92,6 +95,15 @@ object UpdateChecker {
             pendingUpdateStore.pending = PendingUpdate(apkFile.absolutePath, manifest.versionName)
             notifier.notifyUpdateAvailable(manifest.versionName)
             UpdateOutcome.DOWNLOADED_PENDING_CONFIRMATION
+        }
+    }
+
+    /** Drop a pending update and any leftover downloaded APK once it is moot. */
+    private fun clearPendingUpdate(context: Context, store: PendingUpdateStore) {
+        store.pending?.let { pending -> File(pending.apkPath).delete() }
+        store.pending = null
+        context.cacheDir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("update-") && file.name.endsWith(".apk")) file.delete()
         }
     }
 }

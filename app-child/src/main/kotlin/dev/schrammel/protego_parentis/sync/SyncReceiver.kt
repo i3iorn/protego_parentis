@@ -81,6 +81,7 @@ class SyncReceiver(
     private val requestSync by lazy { RequestSyncHandler(appContext, requests, inbox, notifier) }
     private val telemetry by lazy { TelemetryInboundHandler(appContext, heartbeats, newApps, summaries, family, notifier) }
     private val chat by lazy { ChatInboundHandler(appContext, roster, notifier, signer) }
+    private val health = SyncHealthCheck(appContext)
 
     // The receiver delegates dispatch and replicated-state maintenance to these
     // two — see [MessageRouter] and [ReplicaMaintainer]. Lazy so a phone that
@@ -157,10 +158,14 @@ class SyncReceiver(
             // A little overlap on the window, because ntfy filters by whole
             // seconds and a message published in the same second as the last poll
             // would otherwise be missed. The replay guard removes the duplicates.
-            val since = config.lastPolledAt().minusSeconds(POLL_OVERLAP_SECONDS)
+            // A child-settable wall clock can leave lastPolledAt in the future;
+            // treating that as a valid cursor would poison `since` and ignore
+            // every poll until the real clock caught up.
+            val since = pollSince(config.lastPolledAt(), Instant.now())
 
             when (val result = client.poll(since)) {
                 is TransportResult.Failed -> {
+                    health.record(SyncHealthCheck.Stage.POLL, success = false)
                     // The message is a transport error, never message content.
                     Diagnostics.record(
                         appContext,
@@ -174,6 +179,7 @@ class SyncReceiver(
                 }
 
                 is TransportResult.Ok -> {
+                    health.record(SyncHealthCheck.Stage.POLL, success = true)
                     val applied = result.value.count { envelope -> apply(key, envelope) }
                     config.recordPolledAt(Instant.now())
                     replica.keepReplicaCurrent()
@@ -262,13 +268,16 @@ class SyncReceiver(
 
     /** Decrypts a reassembled envelope and decodes the message inside it. */
     private fun decrypt(key: SyncKey, whole: String): OpenedMessage? {
-        val plaintext = when (val opened = MessageCrypto.open(key, whole)) {
-            is DecryptResult.Opened -> opened.plaintext
-            is DecryptResult.Failed -> return null
+        val payload = when (val opened = MessageCrypto.open(key, whole)) {
+            is DecryptResult.Opened -> MessageSignatures.split(opened.plaintext)
+            is DecryptResult.Failed -> null
         }
-
-        val payload = MessageSignatures.split(plaintext) ?: return null
-        val message = SyncCodec.decode(payload.body) ?: return null
+        val message = payload?.let { SyncCodec.decode(it.body) }
+        if (payload == null || message == null) {
+            health.recordDecrypt(false)
+            return null
+        }
+        health.recordDecrypt(true)
         return OpenedMessage(message, payload)
     }
 
@@ -368,6 +377,28 @@ class SyncReceiver(
         const val RESULT_SKIPPED_FRESH = "skipped: recently polled"
 
         private const val TAG = "DementorSync"
-        private const val POLL_OVERLAP_SECONDS = 5L
     }
+}
+
+/** Overlap on the poll window; ntfy filters by whole seconds. */
+internal const val POLL_OVERLAP_SECONDS = 5L
+
+/** How far ahead of now a persisted poll cursor may be before it is ignored. */
+internal const val POLL_CURSOR_FUTURE_TOLERANCE_SECONDS = 60L
+
+/**
+ * The `since` cursor for a poll, clamped if the stored cursor is in the future.
+ *
+ * lastPolledAt is written from the settable wall clock. Winding the clock
+ * forward before one successful poll would otherwise store a future cursor and
+ * make every later poll ask for messages since that future — silently skipping
+ * one-shot commands like LOCK_NOW.
+ */
+internal fun pollSince(lastPolledAt: Instant, now: Instant): Instant {
+    val anchor = if (lastPolledAt.isAfter(now.plusSeconds(POLL_CURSOR_FUTURE_TOLERANCE_SECONDS))) {
+        now
+    } else {
+        lastPolledAt
+    }
+    return anchor.minusSeconds(POLL_OVERLAP_SECONDS)
 }

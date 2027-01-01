@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.core.content.edit
 import java.util.Base64
 
+/** The one preferences file both credentials live in, so a change can write both atomically. */
+internal const val CREDENTIALS_PREFS_FILE = "security"
+
 /**
  * The storage half of a salted-hash credential.
  *
@@ -33,10 +36,17 @@ internal class SaltedHashStore(
     fun hash(): ByteArray? = prefs.getString(hashKey, null)?.let(::decode)
 
     fun write(salt: ByteArray, hash: ByteArray) {
-        prefs.edit(commit = true) {
-            putString(saltKey, encode(salt))
-            putString(hashKey, encode(hash))
-        }
+        prefs.edit(commit = true) { stageWrite(this, salt, hash) }
+    }
+
+    /**
+     * Stages a write into a caller's [android.content.SharedPreferences.Editor]
+     * so the PIN and recovery code can be committed in one edit: either both
+     * secrets are present or neither is.
+     */
+    fun stageWrite(editor: android.content.SharedPreferences.Editor, salt: ByteArray, hash: ByteArray) {
+        editor.putString(saltKey, encode(salt))
+        editor.putString(hashKey, encode(hash))
     }
 
     /** Removes both halves; returns whether either was there to remove. */

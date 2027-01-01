@@ -34,6 +34,7 @@ internal class MessageTransmitter(
 ) {
 
     private val appContext = context.applicationContext
+    private val health = SyncHealthCheck(appContext)
 
     internal fun syncRole(): SyncRole = roles.roleOrChild.toSyncRole()
 
@@ -87,6 +88,7 @@ internal class MessageTransmitter(
             }.getOrElse {
                 Log.w(TAG, "Could not sign; nothing published", it)
                 Diagnostics.record(appContext, DiagnosticEvent.SYNC_PUBLISH_FAILED)
+                health.record(SyncHealthCheck.Stage.PUBLISH, success = false)
                 return@execute
             }
 
@@ -105,6 +107,7 @@ internal class MessageTransmitter(
             }
 
             if (sent is TransportResult.Ok) onSent()
+            health.record(SyncHealthCheck.Stage.PUBLISH, success = sent is TransportResult.Ok)
             Diagnostics.record(
                 appContext,
                 if (sent is TransportResult.Ok) {

@@ -74,12 +74,10 @@ object PolicyEngine {
             // Net of bonus time, matching what the dedicated device-budget
             // comparison below treats as "used" — a Condition.AllowanceSpent
             // rule and Policy.deviceBudget must agree on that arithmetic.
+            // Safety exemptions do not alter usage: time already spent stays
+            // counted even when a rule later exempts the app that spent it.
             deviceUsage = (usage.deviceTotal - bonusFor(GrantTarget.Device)).coerceAtLeast(Duration.ZERO),
         )
-        // #105: no fallback to policy.deviceBudget any more — the migrated
-        // daily limit is a Condition.Always/SetBudget rule now, so an
-        // unlimited default here means only "no rule set one", never "the
-        // unified format still needs the old field to answer this".
         val effectiveDeviceBudget = contextOutcome.deviceBudget ?: WeeklyBudget.UNLIMITED
 
         // A RuleEffect.SafetyExempt rule sits at the same tier as the built-in
@@ -89,18 +87,11 @@ object PolicyEngine {
         fun isSafetyExempt(pkg: PackageName): Boolean =
             policy.isSafetyExempt(pkg) || pkg in contextOutcome.safetyExempt
 
-        // usage.deviceTotal already excludes Policy.isSafetyExempt apps (that
-        // filtering happens where usage is collected, which only ever sees
-        // the static policy). A context rule's own SafetyExempt effect is not
-        // known until contextOutcome exists, so it cannot be excluded there —
-        // it is excluded here instead, before the total is used for
-        // anything. filterNot(policy::isSafetyExempt) avoids double-
-        // subtracting an app that is exempt through both tiers at once.
-        val deviceUsed = (
-            usage.deviceTotal - contextOutcome.safetyExempt
-                .filterNot(policy::isSafetyExempt)
-                .fold(Duration.ZERO) { acc, pkg -> acc + usage.forPackage(pkg) }
-            ).coerceAtLeast(Duration.ZERO)
+        // Exempting an app frees it from restrictions; it does not erase the
+        // time it already used. Used time is used, regardless of exempt rules
+        // added or activated afterwards, so no exempt share is subtracted from
+        // the device or category totals.
+        val deviceUsed = usage.deviceTotal.coerceAtLeast(Duration.ZERO)
 
         val deviceBudget = statusOf(
             allowed = effectiveDeviceBudget.forDay(weekday),
@@ -111,8 +102,9 @@ object PolicyEngine {
         val hierarchy = hierarchyForRules
 
         // A category's usage is the sum of its members' time. An app in two
-        // categories spends from both — see Category's documentation. Apps that are
-        // exempt from limits do not consume a category's allowance either.
+        // categories spends from both — see Category's documentation. An
+        // exemption releases the app from the category's restriction, but the
+        // time it already used still counts toward the allowance.
         //
         // The allowance itself comes from contextOutcome now, not Category.budget
         // — a category limit is an ordinary RuleEffect.SetBudget rule, the same as
@@ -120,7 +112,6 @@ object PolicyEngine {
         // "no fallback to the old field" convention effectiveDeviceBudget follows.
         val categoryBudgets = policy.categories.associate { category ->
             val used = hierarchy.packagesIn(category.id)
-                .filterNot(::isSafetyExempt)
                 .fold(Duration.ZERO) { acc, pkg -> acc + usage.forPackage(pkg) }
             category.id to statusOf(
                 allowed = (contextOutcome.categoryBudgets[category.id] ?: WeeklyBudget.UNLIMITED).forDay(weekday),

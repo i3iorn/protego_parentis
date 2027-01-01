@@ -231,18 +231,13 @@ class PolicyEngineTest {
     // ---------- device budget ----------
 
     /**
-     * [UsageSnapshot.deviceTotal]'s own doc comment says a safety-exempt
-     * app's time does not count against the device budget — but usage is
-     * collected against a static [Policy] alone, before any context rule is
-     * resolved, so it can only apply that for [Policy.isSafetyExempt].
-     * Whatever [RuleEffect.SafetyExempt] exempts contextually has to be
-     * subtracted here, the one place both the usage and the context outcome
-     * already exist together, or a long homework-app session would silently
-     * eat into everyone else's device budget despite the app itself never
-     * being restricted.
+     * Exempting an app after the budget is spent must not undo the spending.
+     * The exempt app itself stops being restricted, but its already-used time
+     * stays in the device total so every other app remains locked out for the
+     * rest of the day.
      */
     @Test
-    fun `a context-exempt app's own time does not count against the device budget`() {
+    fun `a safety-exempt rule frees only that app, not the used time it already spent`() {
         val policy = policy(
             deviceBudget = WeeklyBudget.flat(1.hours),
             contextRules = listOf(
@@ -260,9 +255,7 @@ class PolicyEngineTest {
         val result = PolicyEngine.evaluate(
             policy = policy,
             installedPackages = ALL_PACKAGES,
-            // 50 minutes on the exempt app, 10 on everything else: without
-            // subtracting the exempt app's share, the device total (1 hour)
-            // would exhaust a 1-hour budget outright.
+            // 50 minutes on the now-exempt app, 10 on YouTube: all of it counts.
             usage = usage(
                 "2026-08-21",
                 deviceTotal = 1.hours,
@@ -271,9 +264,13 @@ class PolicyEngineTest {
             now = at("2026-08-21", "18:00"),
         )
 
-        assertEquals(10.minutes, result.deviceBudget.used)
-        assertEquals(BudgetLevel.NORMAL, result.deviceBudget.level)
-        assertNull("the device budget is nowhere near exhausted", result.suspend[YOUTUBE])
+        assertEquals(1.hours, result.deviceBudget.used)
+        assertEquals(BudgetLevel.EXHAUSTED, result.deviceBudget.level)
+        assertNull("the exempt app itself is never restricted", result.suspend[HOMEWORK])
+        assertTrue(
+            "every other app stays locked out: the time is already spent",
+            result.suspend[YOUTUBE] is Reason.DeviceBudgetExhausted,
+        )
     }
 
     @Test

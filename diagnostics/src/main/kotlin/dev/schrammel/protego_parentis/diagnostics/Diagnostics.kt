@@ -149,6 +149,28 @@ enum class DiagnosticEvent {
      * package, or signed by another key. Refused before any installer saw it.
      */
     UPDATE_REJECTED,
+
+    /**
+     * Inbound sync envelopes are failing to decrypt at a rate that cannot be
+     * explained by occasional stranger traffic on a public topic. A working
+     * family on a quiet topic sees virtually 100% decrypt success; a sustained
+     * excess of failures over successes points to a passphrase/key mismatch.
+     */
+    SYNC_DECRYPT_FAILURES_HIGH,
+
+    /**
+     * Outbound publishes are failing at the same dominant rate [SYNC_DECRYPT_FAILURES_HIGH]
+     * describes inbound — counts only, never which message or where it was going.
+     * A phone whose publishes all fail (bad relay credentials, server down) was
+     * previously invisible here except as a pile of individual failure lines.
+     */
+    SYNC_PUBLISH_FAILURES_HIGH,
+
+    /** Inbound polls failing dominantly — see [SYNC_PUBLISH_FAILURES_HIGH]. */
+    SYNC_POLL_FAILURES_HIGH,
+
+    /** The realtime stream failing to (re)connect dominantly — see [SYNC_PUBLISH_FAILURES_HIGH]. */
+    SYNC_STREAM_FAILURES_HIGH,
 }
 
 /**
@@ -214,13 +236,14 @@ object Diagnostics {
         event: DiagnosticEvent,
         counts: Map<String, Long> = emptyMap(),
         at: Instant = Instant.now(),
+        commit: Boolean = false,
     ) {
         val prefs = prefs(context)
         synchronized(lock) {
             val entries = (load(prefs) + DiagnosticEntry(at, event, counts))
                 .takeLast(DiagnosticLogFormat.MAX_ENTRIES)
             val encoded = DiagnosticLogFormat.encodeAll(entries)
-            prefs.edit { putString(KEY_LOG, encoded) }
+            prefs.edit(commit = commit) { putString(KEY_LOG, encoded) }
             cached = encoded to entries
         }
     }
@@ -271,7 +294,7 @@ object Diagnostics {
      * phone's own storage.
      */
     fun asText(raw: String, header: String, empty: String): String =
-        DiagnosticLogFormat.render(DiagnosticLogFormat.decodeAll(raw), header, empty)
+        DiagnosticLogFormat.render(DiagnosticLogFormat.decodeAll(raw.trim()), header, empty)
 
     private fun prefs(context: Context) = context.applicationContext
         .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)

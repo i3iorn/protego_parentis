@@ -52,6 +52,7 @@ class CategoryEditActivityTest {
 
     @Before
     fun setUp() {
+        Background.useDirectDispatcherForTests()
         RoleStore(context).choose(DeviceRole.CHILD)
         LocalDeviceId.useInTests("THISPHONE")
         ParentSession.unlock()
@@ -59,6 +60,7 @@ class CategoryEditActivityTest {
 
     @After
     fun tearDown() {
+        Background.restoreDispatcherForTests()
         LocalDeviceId.useInTests(null)
         ParentSession.lock()
     }
@@ -80,6 +82,40 @@ class CategoryEditActivityTest {
     }
 
     @Test
+    fun `editing an existing category preserves its id and updates its budget rule`() {
+        val existing = StoredCategory(id = "games-id", name = "Games", limitMinutes = 0, packages = emptySet())
+        val existingRule = ContextRule(
+            id = "migrated-category-budget-games-id",
+            name = "Games",
+            enabled = true,
+            condition = Condition.Always,
+            effect = RuleEffect.SetBudget(WeeklyBudget.flat(30.minutes)),
+            target = RuleTarget.Categories(setOf(CategoryId("games-id"))),
+        )
+        store().categories = listOf(existing)
+        rules().upsert(existingRule)
+
+        val activity = activity(id = "games-id")
+        // Feed the loaded state directly rather than racing Background.load:
+        // the screen is synchronous from here on and the test is deterministic.
+        activity.applyLoaded(existing, rules().rules)
+        nameField(activity)?.setText("Board games")
+        dragSlider(activity, 4) // 20 minutes
+
+        clickButton(activity, "Save")
+
+        val saved = store().categories.single()
+        assertEquals("the category keeps its id so its budget rule stays attached", "games-id", saved.id)
+        assertEquals("Board games", saved.name)
+        val attached = rules().rules.filter {
+            it.target == RuleTarget.Categories(setOf(CategoryId("games-id")))
+        }
+        assertEquals("the migrated budget rule must be updated, not duplicated", 1, attached.size)
+        assertEquals("migrated-category-budget-games-id", attached.single().id)
+        assertEquals(RuleEffect.SetBudget(WeeklyBudget.flat(20.minutes)), attached.single().effect)
+    }
+
+    @Test
     fun `a blank name is refused rather than saving an unnamed category`() {
         val activity = activity()
         nameField(activity)?.setText("   ")
@@ -89,20 +125,7 @@ class CategoryEditActivityTest {
         assertTrue(store().categories.isEmpty())
     }
 
-    @Test
-    fun `editing an existing category preserves its id`() {
-        store().categories = listOf(
-            StoredCategory(id = "games-id", name = "Games", limitMinutes = 60, packages = emptySet()),
-        )
 
-        val activity = activity(id = "games-id")
-        nameField(activity)?.setText("Games (renamed)")
-        clickButton(activity, "Save")
-
-        val saved = store().categories.single()
-        assertEquals("games-id", saved.id)
-        assertEquals("Games (renamed)", saved.name)
-    }
 
     @Test
     fun `deleting an existing category removes it`() {
@@ -257,13 +280,9 @@ class CategoryEditActivityTest {
      * whenever it lands; the test waits for it rather than hoping.
      */
     private fun awaitScreen(activity: CategoryEditActivity): CategoryEditActivity {
-        val deadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < deadline) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (findSeekBar(activity.window.decorView) != null) return activity
-            Thread.sleep(10)
-        }
-        throw AssertionError("the category screen never loaded")
+        shadowOf(Looper.getMainLooper()).idle()
+        requireNotNull(findSeekBar(activity.window.decorView)) { "the category screen never loaded" }
+        return activity
     }
 
     private fun dragSlider(activity: CategoryEditActivity, step: Int) {
@@ -302,19 +321,10 @@ class CategoryEditActivityTest {
     }
 
     private fun clickButton(activity: CategoryEditActivity, text: String) {
-        // The first render runs through a background executor (Background.load),
-        // so the button exists only once the load has landed on the main
-        // thread. Idle the looper and wait, bounded: a bare find would race the
-        // executor and fail whenever the thread was a beat slow — which is
-        // exactly what made this class the release build's flaky failure.
-        val deadline = System.currentTimeMillis() + 5_000
-        var button: Button? = findButton(activity, text)
-        while (button == null && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
-            shadowOf(Looper.getMainLooper()).idle()
-            button = findButton(activity, text)
-        }
-        requireNotNull(button) { "no button titled \"$text\" was rendered" }.performClick()
+        // Background.load runs synchronously under the test dispatcher; only
+        // its posted main-thread delivery still needs draining.
+        shadowOf(Looper.getMainLooper()).idle()
+        requireNotNull(findButton(activity, text)) { "no button titled \"$text\" was rendered" }.performClick()
     }
 
     private fun findButton(activity: CategoryEditActivity, text: String): Button? =

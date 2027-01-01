@@ -4,6 +4,7 @@ import android.content.Context
 import dev.schrammel.protego_parentis.model.GlucoseReading
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -21,12 +22,23 @@ internal object GlucoseSource {
     private val MIN_GAP: Duration = Duration.ofMinutes(4)
     private val UNITS_EVERY: Duration = Duration.ofDays(1)
 
-    private val executor = Executors.newSingleThreadExecutor { Thread(it, "dementor-glucose") }
+    private val defaultExecutor = Executors.newSingleThreadExecutor { Thread(it, "dementor-glucose") }
     private val inFlight = AtomicBoolean(false)
 
     fun latest(context: Context): GlucoseReading? = NightscoutStore(context).latest
 
-    fun refreshIfDue(context: Context, now: Instant = Instant.now()) {
+    /**
+     * [clientFactory] and [executor] are the fetch seams (#308): production
+     * passes none and gets a real [NightscoutClient] on the glucose thread;
+     * tests pass a fake client and a direct executor for determinism.
+     */
+    fun refreshIfDue(
+        context: Context,
+        now: Instant = Instant.now(),
+        clientFactory: (String, String) -> NightscoutClient = { url, token -> NightscoutClient(url, token) },
+        executor: Executor = defaultExecutor,
+        tokenReader: (NightscoutStore) -> String? = { it.token() },
+    ) {
         val store = NightscoutStore(context)
         if (!store.isConfigured) return
         val last = store.lastAttemptAt
@@ -36,7 +48,7 @@ internal object GlucoseSource {
         val appContext = context.applicationContext
         executor.execute {
             try {
-                fetch(appContext, now)
+                fetch(appContext, now, clientFactory, tokenReader)
             } finally {
                 inFlight.set(false)
             }
@@ -47,11 +59,16 @@ internal object GlucoseSource {
      * One fetch, now, on the calling thread: the setup screen's "test"
      * button, run from a background load. Also what [refreshIfDue] runs.
      */
-    fun fetch(context: Context, now: Instant = Instant.now()): NightscoutClient.Result? {
+    fun fetch(
+        context: Context,
+        now: Instant = Instant.now(),
+        clientFactory: (String, String) -> NightscoutClient = { url, token -> NightscoutClient(url, token) },
+        tokenReader: (NightscoutStore) -> String? = { it.token() },
+    ): NightscoutClient.Result? {
         val store = NightscoutStore(context)
         val url = store.baseUrl ?: return null
-        val token = store.token() ?: return null
-        val client = NightscoutClient(url, token)
+        val token = tokenReader(store) ?: return null
+        val client = clientFactory(url, token)
 
         val result = client.latestReading()
         when (result) {
@@ -72,5 +89,10 @@ internal object GlucoseSource {
             }
         }
         return result
+    }
+
+    /** Clears the process-wide in-flight flag between tests. */
+    internal fun resetForTest() {
+        inFlight.set(false)
     }
 }

@@ -6,7 +6,7 @@ import androidx.core.content.edit
 /**
  * A kind of notification this app can send, and whether it may be silenced.
  *
- * Most can. Seven cannot, and the reason is almost the same in every case: this is
+ * Most can. Eight cannot, and the reason is almost the same in every case: this is
  * an app that watches a person, and the things it tells that person about being
  * watched are not a preference. A locate a child is not told about is
  * surveillance; a phone that locks itself with no explanation looks broken; an
@@ -194,7 +194,7 @@ class NotificationPreferences(context: Context) {
     /**
      * Silences or restores a kind.
      *
-     * Refuses on the four that may not be silenced, rather than storing a
+     * Refuses on the non-optional kinds, rather than storing a
      * preference that the read path then ignores. A stored value nothing honours
      * is a bug waiting for somebody to trust it.
      */

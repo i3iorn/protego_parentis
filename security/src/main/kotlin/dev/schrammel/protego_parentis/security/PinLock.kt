@@ -23,6 +23,12 @@ class PinLock(context: Context) {
         stored.write(salt, PinHash.of(pin, salt))
     }
 
+    internal fun stageSet(editor: android.content.SharedPreferences.Editor, pin: String) {
+        require(pin.length >= MIN_LENGTH) { "PIN must be at least $MIN_LENGTH digits" }
+        val salt = PinHash.newSalt()
+        stored.stageWrite(editor, salt, PinHash.of(pin, salt))
+    }
+
     fun verify(pin: String): Boolean {
         val salt = stored.salt() ?: return false
         val expected = stored.hash() ?: return false
@@ -56,7 +62,7 @@ class PinLock(context: Context) {
     companion object {
         const val MIN_LENGTH = 6
 
-        private const val FILE_NAME = "security"
+        private const val FILE_NAME = CREDENTIALS_PREFS_FILE
         private const val KEY_SALT = "pin_salt"
         private const val KEY_HASH = "pin_hash"
     }

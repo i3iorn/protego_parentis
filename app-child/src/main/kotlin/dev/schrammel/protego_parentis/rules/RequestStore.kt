@@ -66,7 +66,8 @@ class RequestStore(context: Context) {
     private fun read(): List<Request> =
         cache.get(prefs.getString(KEY_REQUESTS, null), ::decode)
 
-    private fun decode(raw: String?): List<Request> = decodeJsonArray(raw, ::fromJson)
+    private fun decode(raw: String?): List<Request> =
+        decodeJsonArray(raw) { json -> runCatching { fromJson(json) }.getOrNull() }
 
     private fun write(requests: List<Request>) {
         prefs.edit {
@@ -85,12 +86,13 @@ class RequestStore(context: Context) {
         request.decidedAt?.let { put(KEY_DECIDED_AT, it.toEpochMilli()) }
         request.decidedBy?.let { put(KEY_DECIDED_BY, it) }
         request.decisionNote?.let { put(KEY_NOTE, it) }
+        request.autoApprovedBy?.let { put(KEY_AUTO_APPROVED_BY, it) }
     }
 
     private fun fromJson(json: JSONObject): Request? {
         val target = TargetJson.read(json) ?: return null
         val minutes = json.optLong(KEY_MINUTES, 0L)
-        if (minutes <= 0L) return null
+        if (minutes <= 0L || minutes > Int.MAX_VALUE.toLong()) return null
 
         val state = runCatching { RequestState.valueOf(json.optString(KEY_STATE)) }.getOrNull()
             ?: return null
@@ -117,6 +119,7 @@ class RequestStore(context: Context) {
             decidedAt = decidedAt,
             decidedBy = json.optString(KEY_DECIDED_BY).takeIf(String::isNotBlank),
             decisionNote = json.optString(KEY_NOTE).takeIf(String::isNotBlank),
+            autoApprovedBy = json.optString(KEY_AUTO_APPROVED_BY).takeIf(String::isNotBlank),
         )
     }
 
@@ -137,5 +140,6 @@ class RequestStore(context: Context) {
         const val KEY_DECIDED_AT = "decidedAt"
         const val KEY_DECIDED_BY = "decidedBy"
         const val KEY_NOTE = "note"
+        const val KEY_AUTO_APPROVED_BY = "autoApprovedBy"
     }
 }

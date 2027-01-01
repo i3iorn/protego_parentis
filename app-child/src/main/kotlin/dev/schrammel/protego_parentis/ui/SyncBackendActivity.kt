@@ -75,6 +75,11 @@ class SyncBackendActivity : ParentGatedActivity() {
 
         val settings = config.load()
         chosen = settings.transport
+        authChoice = when (settings.credentials) {
+            is NtfyCredentials.Token -> AUTH_TOKEN
+            is NtfyCredentials.Basic -> AUTH_BASIC
+            is NtfyCredentials.None -> AUTH_NONE
+        }
         serverInput = EditText(this).apply {
             hint = getString(R.string.backend_server_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -192,7 +197,6 @@ class SyncBackendActivity : ParentGatedActivity() {
         )
 
         // Authentication section
-        val credentials = settings.credentials
         column.addView(sectionHeader(getString(R.string.backend_auth_header)))
         column.addView(
             card {
@@ -204,11 +208,10 @@ class SyncBackendActivity : ParentGatedActivity() {
                     AUTH_TOKEN to R.string.backend_auth_token,
                     AUTH_BASIC to R.string.backend_auth_basic,
                 )
-                authChoice = when (credentials) {
-                    is NtfyCredentials.Token -> AUTH_TOKEN
-                    is NtfyCredentials.Basic -> AUTH_BASIC
-                    is NtfyCredentials.None -> AUTH_NONE
-                }
+                // authChoice is initialized once from stored credentials in
+                // onCreate and then owned by the radio listener: re-rendering
+                // for Try it / Save must not reset the selection to the stored
+                // mode while the parent is editing unsaved credentials.
                 types.forEachIndexed { index, (key, label) ->
                     authTypeRadioGroup.addView(
                         RadioButton(this@SyncBackendActivity).apply {
@@ -340,9 +343,9 @@ class SyncBackendActivity : ParentGatedActivity() {
      */
     private fun test() {
         val token = proposed() ?: return
-        // Read what was typed BEFORE re-rendering: render() resets the auth
-        // selection from the stored credentials, and the stored ones are
-        // precisely what has not been saved yet.
+        // Read what was typed before re-rendering: render() rebuilds the auth
+        // section from authChoice, which now keeps the unsaved selection rather
+        // than reverting to the stored credentials.
         val credentials = typedCredentials()
         testResult = getString(R.string.backend_testing)
         render()

@@ -23,9 +23,9 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/** [BonusTimeActivity]'s device/category grant buttons and its "clear" action. */
+/** [BonusActivity]'s device/category grant buttons and its "clear" action (the managed phone's side). */
 @RunWith(RobolectricTestRunner::class)
-class BonusTimeActivityTest {
+class BonusActivityTest {
 
     private val context get() = RuntimeEnvironment.getApplication()
 
@@ -38,7 +38,7 @@ class BonusTimeActivityTest {
     fun tearDown() = ParentSession.lock()
 
     private fun activity() =
-        Robolectric.buildActivity(BonusTimeActivity::class.java, BonusTimeActivity.intent(context)).setup().get()
+        Robolectric.buildActivity(BonusActivity::class.java, BonusActivity.intent(context)).setup().get()
 
     @Test
     fun `tapping a device amount grants that much bonus time`() {
@@ -86,12 +86,14 @@ class BonusTimeActivityTest {
         )
         val activity = activity()
 
-        // The second "+10 min" button belongs to the category row: the device
-        // row is built first and always offers the same amounts.
+        // Find the button that targets the category row by tag; fall back to the second
+        // "+10 min" button only if tags are absent (should not happen).
         val tenMinButtons = findAll(activity.window.decorView) {
             it is Button && it.text.toString() == "+10 min"
         }.filterIsInstance<Button>()
-        tenMinButtons[1].performClick()
+        val categoryButton = tenMinButtons.find { it.tag.toString().startsWith("bonus:category:") }
+            ?: tenMinButtons[1]
+        categoryButton.performClick()
 
         val active = grants().active(Instant.now())
         assertEquals(1, active.size)
@@ -139,7 +141,7 @@ class BonusTimeActivityTest {
         assertTrue(grants().active(Instant.now()).isEmpty())
     }
 
-    private fun clickButton(activity: BonusTimeActivity, text: String) {
+    private fun clickButton(activity: BonusActivity, text: String) {
         val button = findAll(activity.window.decorView) { it is Button && it.text.toString() == text }
             .filterIsInstance<Button>()
             .firstOrNull()

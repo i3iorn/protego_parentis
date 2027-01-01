@@ -4,6 +4,7 @@ import android.content.Context
 import dev.schrammel.protego_parentis.model.Grant
 import dev.schrammel.protego_parentis.model.GrantId
 import dev.schrammel.protego_parentis.model.GrantTarget
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,5 +69,20 @@ class GrantStoreTest {
         store().add(grant(at = now))
 
         assertTrue(store().active(now).isNotEmpty())
+    }
+
+    @Test
+    fun `a malformed minutes overflow is skipped and sibling grants survive`() {
+        val now = Instant.now()
+        store().add(grant(at = now))
+        val prefs = context.getSharedPreferences("grants", Context.MODE_PRIVATE)
+        val rows = org.json.JSONArray(prefs.getString("grants", "[]"))
+        val corrupt = org.json.JSONObject(rows.getJSONObject(0).toString())
+            .put("minutes", 4_294_967_296L)
+        rows.put(corrupt)
+        prefs.edit().putString("grants", rows.toString()).commit()
+
+        val active = store().active(now)
+        assertEquals(1, active.size)
     }
 }

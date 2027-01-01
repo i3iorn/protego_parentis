@@ -27,7 +27,7 @@ internal class LockoutCounter(
     private val keyBootMarker: String,
     private val curve: (Int) -> Duration,
 ) {
-    private val prefs = context.applicationContext
+    internal val prefs = context.applicationContext
         .getSharedPreferences(file, Context.MODE_PRIVATE)
 
     /** How long until another attempt is accepted. Zero when unlocked. */

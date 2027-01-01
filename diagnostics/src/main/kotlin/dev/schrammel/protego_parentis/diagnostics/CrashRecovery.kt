@@ -54,7 +54,6 @@ object CrashRecovery {
     fun install(
         app: Application,
         restartLauncher: () -> RestartLauncher,
-        crashReporter: () -> CrashReporter? = { null },
     ) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
 
@@ -63,22 +62,21 @@ object CrashRecovery {
             // already shown it can throw from somewhere unexpected — each is
             // wrapped so a failure recording the crash cannot prevent
             // recovering from it.
-            runCatching {
+            try {
                 Log.e(TAG, "Uncaught exception on '${thread.name}'; recovering", throwable)
-            }
-            runCatching { Diagnostics.record(app, DiagnosticEvent.APP_CRASHED) }
-            // Recorded before anything is published, so a publish that could
-            // not run — offline, or the process dying first — is retried on
-            // the next start rather than lost with the process.
-            runCatching { CrashCapture.recordUncaught(app, thread.name, throwable) }
-            runCatching { crashReporter()?.report(thread.name, throwable) }
+            } catch (_: Exception) {}
+            try { Diagnostics.record(app, DiagnosticEvent.APP_CRASHED, commit = true) } catch (_: Exception) {}
+            // Recorded before anything else, so a failure later in this handler
+            // cannot lose it with the process. Crash details never leave the
+            // phone: CrashCapture redacts and seals them.
+            try { CrashCapture(app).recordUncaught(thread.name, throwable) } catch (_: Exception) {}
 
             if (runCatching { isLooping(app) }.getOrDefault(false)) {
                 previous?.uncaughtException(thread, throwable)
                 return@setDefaultUncaughtExceptionHandler
             }
 
-            runCatching { restartLauncher().restart(app) }
+            try { restartLauncher().restart(app) } catch (_: Exception) {}
             Process.killProcess(Process.myPid())
             exitProcess(1)
         }
@@ -88,7 +86,7 @@ object CrashRecovery {
         val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val last = prefs.getLong(KEY_LAST_CRASH_AT, 0L)
-        prefs.edit { putLong(KEY_LAST_CRASH_AT, now) }
+        prefs.edit(commit = true) { putLong(KEY_LAST_CRASH_AT, now) }
         return last > 0L && now - last < LOOP_WINDOW_MILLIS
     }
 }

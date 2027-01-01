@@ -7,7 +7,9 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.ProvisioningDisclosure
 import dev.schrammel.protego_parentis.dpc.AndroidDevicePolicyPort
 
 /**
@@ -31,6 +33,20 @@ import dev.schrammel.protego_parentis.dpc.AndroidDevicePolicyPort
 open class DeviceOwnerActivity : DementorActivity() {
 
     private var onboarding = false
+
+    /**
+     * The compliance disclosure, shown on the adb onboarding path too — the
+     * QR provisioning flow opens ComplianceActivity automatically, but adb
+     * onboarding goes RoleSetup → DeviceOwner → JoinFamily and used to skip
+     * the monitored person's acknowledgement entirely. The activity is reached
+     * by class name through the root-package helper so `ui` does not import
+     * `setup` (which would form a second package cycle).
+     */
+    private val compliance = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == RESULT_OK) proceedToJoin()
+    }
 
     /**
      * Overridable so a Robolectric test can place the phone on either side of
@@ -124,6 +140,14 @@ open class DeviceOwnerActivity : DementorActivity() {
     }
 
     private fun continueSetup() {
+        if (onboarding && ProvisioningDisclosure.acknowledgedAt(this) == null) {
+            compliance.launch(ProvisioningDisclosure.complianceIntent(this))
+            return
+        }
+        proceedToJoin()
+    }
+
+    private fun proceedToJoin() {
         startActivity(
             JoinFamilyActivity.intent(this, onboarding = onboarding)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -132,7 +156,7 @@ open class DeviceOwnerActivity : DementorActivity() {
     }
 
     private fun adbCommand(): String =
-        "adb shell dpm set-device-owner $packageName/dpc.DementorDeviceAdminReceiver"
+        "adb shell dpm set-device-owner $packageName/.dpc.DementorDeviceAdminReceiver"
 
     companion object {
         private const val EXTRA_ONBOARDING = "onboarding"

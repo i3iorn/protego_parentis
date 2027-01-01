@@ -33,10 +33,11 @@ without a phone.
 
 ## Building
 
-Needs a **JDK 21 or newer** on the path — nothing here requires more than that,
-and every module compiles to JVM 11 bytecode against the Java 11 API regardless
-of which JDK you build with, so a newer one cannot quietly introduce a call that
-only exists off-device.
+Needs a **JDK 21 or newer** on the path — nothing here requires more than that.
+Every module compiles to JVM 11 bytecode; the four `core-*` modules also pass
+`-Xjdk-release=11` so their API surface is pinned to Java 11, while the Android
+modules set source/target compatibility to 11 and compile against the Android
+SDK's API surface.
 
 ```bash
 ./gradlew assembleDebug
@@ -60,11 +61,13 @@ Run everything — unit tests plus Android lint:
 ./gradlew test lint
 ```
 
-Those two run separately on every push and pull request — see
-`.github/workflows/test.yml`/`.github/workflows/lint.yml`. CI does not
-assemble a release build on every push; that only happens in
-`.github/workflows/release.yml`, deliberately, on a tag push. Assembling and
-signing a release build the rest of the time is something a person does, per
+Those two run on pushes to `main` and on pull requests — see
+`.github/workflows/test.yml`/`.github/workflows/lint.yml`. The `dev` branch is
+owned by `.github/workflows/pre-release.yml`: a pull request into `dev` runs
+the verify job (tests, lint and a debug build), and every push to `dev` runs the
+full release build, signs an APK and publishes a GitHub pre-release named after
+the dev version. Stable releases still come only from
+`.github/workflows/release.yml`, deliberately, on a tag push; see
 `docs/RELEASING.md`.
 
 In Android Studio, select the **app-child** run configuration. If it is missing,
@@ -389,8 +392,12 @@ possible about them.
 - **The child can read all of it.** "What leaves this phone" and the log itself
   are reachable from the home screen without the parent PIN. A privacy page the
   monitored person cannot open is marketing, not transparency.
-- **No analytics, no crash reporting, no third-party SDKs.** The only network
-  destination is the family's own topic.
+- **No analytics, no crash reporting, no third-party SDKs.** Crash details stay
+  on the phone: stack traces are redacted to exception class names and code
+  locations before storage, sealed with the Android Keystore, and never sent.
+  The only network destination for family data is the family's own topic; the
+  update check contacts GitHub, and a Nightscout server is read only when a
+  parent enables glucose rules.
 
 Known gap: clearing the app's data from Settings resets the PIN and the rules.
 Closing that requires device owner plus `DISALLOW_APPS_CONTROL`, which is part of
@@ -406,10 +413,14 @@ To add one:
 
 1. Add a `<locale>` line to `res/xml/locales_config.xml`.
 2. Add `res/values-xx/strings.xml`.
+3. Add the language tag to `localeFilters` in `app-child/build.gradle.kts`
+   (currently `en`, `sv`).
 
 Nothing in Kotlin changes — the picker reads the supported list back at runtime
-and names each language in itself. Lint treats a missing translation as a build
-error, so a half-finished language cannot ship by accident.
+and names each language in itself. All three places must agree; forgetting
+`localeFilters` silently strips the language from the packaged app. Lint treats
+a missing translation as a build error, so a half-finished language cannot ship
+by accident.
 
 ## Where the configuration lives
 

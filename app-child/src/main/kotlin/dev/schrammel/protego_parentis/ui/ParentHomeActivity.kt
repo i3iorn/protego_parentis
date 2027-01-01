@@ -74,6 +74,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
 
 
     override fun onParentPhoneReady(savedInstanceState: Bundle?) {
+        selectedChildId = savedInstanceState?.getString(STATE_SELECTED_CHILD)?.let(::DeviceId)
         sync = SyncGraph.get(this)
         inbox = InboxStore(this)
         summaries = DailySummaryStore(this)
@@ -94,6 +95,11 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         // Opening the app is the moment a parent expects to be up to date, so a
         // poll happens here rather than only on a timer.
         pollQuietly()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        selectedChildId?.let { outState.putString(STATE_SELECTED_CHILD, it.value) }
     }
 
     private fun render() {
@@ -151,8 +157,10 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         // hint that a second could exist (#43). The selection decides which
         // child the Rules rows below are about.
         val children = RosterStore(this).children()
+        if (children.none { it.id == selectedChildId }) {
+            selectedChildId = children.firstOrNull()?.id
+        }
         if (children.size > 1) {
-            if (children.none { it.id == selectedChildId }) selectedChildId = children.first().id
             column.addView(childChips(children))
         }
 
@@ -248,13 +256,17 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             row.addView(
                 android.widget.Button(this).apply {
                     text = child.name
-                    textSize = 14f
+                    styleAs(R.style.TextAppearance_Dementor_Caption)
                     isAllCaps = false
                     val selected = child.id == selectedChildId
-                    setBackgroundColor(
-                        getColor(if (selected) R.color.state_ok else R.color.text_secondary),
-                    )
-                    setTextColor(getColor(R.color.text_primary))
+                    setBackgroundColor(getColor(if (selected) R.color.state_ok else R.color.card))
+                    setTextColor(getColor(if (selected) R.color.on_brand else R.color.text_primary))
+                    isSelected = selected
+                    contentDescription = if (selected) {
+                        getString(R.string.parent_child_chip_selected, child.name)
+                    } else {
+                        child.name
+                    }
                     layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply {
                         marginEnd = dimen(R.dimen.space_xs)
                     }
@@ -288,7 +300,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
 
     override fun open(destination: HomeDestination) {
         when (destination) {
-            HomeDestination.INBOX -> startActivity(ParentInboxActivity.intent(this))
+            HomeDestination.INBOX -> startActivity(InboxActivity.intent(this))
             HomeDestination.CHAT -> startActivity(ChatActivity.intent(this))
             HomeDestination.LOCK_NOW -> confirmLock()
             HomeDestination.LOCATE -> locate()
@@ -301,7 +313,6 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             HomeDestination.APP_CONTROL,
             HomeDestination.WEB_FILTER,
             HomeDestination.PLACES,
-            HomeDestination.ARRIVALS,
             HomeDestination.NIGHTSCOUT,
             HomeDestination.GOAL,
             HomeDestination.BONUS,
@@ -504,6 +515,9 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
     }
 
     companion object {
+        /** Saved so a rotation keeps the selected child rather than snapping back to the first. */
+        private const val STATE_SELECTED_CHILD = "selectedChildId"
+
         /** How long since the last telemetry before a quiet inbox stops looking like good news. */
         private val STALE_CHECKIN_THRESHOLD: java.time.Duration = java.time.Duration.ofHours(24)
 

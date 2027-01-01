@@ -6,9 +6,9 @@ import kotlin.time.Duration
 /**
  * Foreground time consumed so far during one policy day.
  *
- * [deviceTotal] is tracked separately from the sum of [byPackage] because
- * safety-exempt apps do not count against the device budget, so the two
- * legitimately disagree.
+ * [deviceTotal] is the whole day's foreground time, including time in apps that
+ * are safety-exempt now — an exemption lifts restrictions but never erases time
+ * already spent. [byPackage] carries the per-app breakdown.
  */
 data class UsageSnapshot(
     val policyDay: LocalDate,

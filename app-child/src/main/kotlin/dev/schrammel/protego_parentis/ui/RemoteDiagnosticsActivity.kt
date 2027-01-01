@@ -21,9 +21,8 @@ import dev.schrammel.protego_parentis.sync.core.DeviceId
  * and caches a remote app list.
  *
  * Deliberately does not show [dev.schrammel.protego_parentis.diagnostics.CrashCapture]'s
- * raw stack trace: that one can name a rule, a category or a place, and
- * carrying it off the phone at all is a separate, more sensitive decision
- * this screen does not make on its own — see
+ * crash detail: it stays local, redacted and encrypted on the managed phone,
+ * and is not part of the content-free log <code>Diagnostics</code> sends — see
  * [dev.schrammel.protego_parentis.sync.core.SyncMessageType.DIAGNOSTICS_REPORT]'s
  * own doc comment.
  */
@@ -67,6 +66,12 @@ class RemoteDiagnosticsActivity : ParentGatedActivity() {
             },
         )
 
+        // Each render gets its own body container: pollForFreshLog re-renders
+        // every five seconds and a superseded Background.load result must land
+        // in its detached container rather than appending a second log card.
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(body)
+
         // The log is a stored string that can run to tens of KB, and rendering
         // it here meant reading and re-formatting it on the main thread — on
         // every poll tick while a fresh log is being waited for, too.
@@ -82,11 +87,12 @@ class RemoteDiagnosticsActivity : ParentGatedActivity() {
                 }
             },
             onResult = { text ->
+                body.removeAllViews()
                 if (text == null) {
-                    column.addView(bodyText(getString(R.string.remote_diagnostics_empty)))
+                    body.addView(bodyText(getString(R.string.remote_diagnostics_empty)))
                 } else {
-                    column.addView(cardFor(text))
-                    column.addView(shareButton(text))
+                    body.addView(cardFor(text))
+                    body.addView(shareButton(text))
                 }
             },
         )

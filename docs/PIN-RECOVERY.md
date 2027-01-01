@@ -19,9 +19,9 @@ rules editing and device administration are all behind it. The app cannot be
 reinstalled (device owner), and reinstalling would not help — the data, and the
 PIN with it, survives an update.
 
-Today the only escape is a side-loaded build with a wipe trigger (branch
-`recovery/pin-reset-v181`, local only, never for release). That works but is a
-developer tool, not a product answer.
+Before this design, the only escape was a side-loaded build with a wipe trigger
+(branch `recovery/pin-reset-v181`, local only, never for release). That was a
+developer tool, not a product answer; both mechanisms below replace it.
 
 ## Invariants (what no recovery path may break)
 
@@ -99,7 +99,7 @@ Parent side (`rememberRequest`):
   supersedes; a captured old approval then fails the nonce check, which is
   the intended behaviour).
 - Surface it in the **parent inbox** (the existing
-  `ParentInboxActivity`/request-card machinery, not a new screen): a
+  `InboxActivity`/request-card machinery, not a new screen): a
   high-visibility card — "Managed phone lost its PIN — approve with your PIN
   to let its parent set a new one" — with an explicit Approve action that
   opens `PinActivity` in verify mode. Approval is only recorded after the
@@ -178,8 +178,8 @@ On quorum reached (child side):
     iterations** (`RecoveryCode.ITERATIONS`): the code is long and typed at
     most a handful of times in the app's life, so the hash can afford to be
     far more expensive than the PIN's 150 000.
-  - Written in the same `commit = true` edit as the PIN set, so the two
-    secrets are never half-present.
+  - Written through `PinCredentials` in the same `commit = true` edit as the
+    PIN set, so the two secrets are never half-present.
 - Shown **once**, on a dedicated full-screen dialog: the code, a copy
   button, and explicit "this cannot be shown again" copy. FLAG_SECURE on
   (already the rule for PIN screens). Recovery-of-the-code is impossible by
@@ -198,9 +198,10 @@ On quorum reached (child side):
   secret unlocking the gate is the contract; changing the gate's secret
   still goes through the ordinary verified CHANGE flow (invariant: the code
   must never be able to *become* the PIN).
-- Changing or removing the recovery code requires the current PIN
-  (`CHANGE` step gains an optional second field, default keeps the existing
-  code).
+- Changing the recovery code requires the current PIN. The PIN CHANGE flow's
+  `CHOOSE_NEW` step offers an optional second field for a new 16-character
+  code; leaving it blank keeps the existing code. A supplied replacement is
+  written in the same synchronous edit as the new PIN and shown once.
 - **Removing the code is not possible** while a PIN exists. The break-glass
   is a property of the phone, not a setting to be talked out of.
   (`TAMPER_PROTECTION_CHANGED`-style audit entry
@@ -209,11 +210,13 @@ On quorum reached (child side):
 ### Backoff
 
 `RecoveryCode` verification failures feed a dedicated counter in the
-existing `pin_attempts` file namespace — new keys `recovery_failures`,
-`recovery_last_failure`, sharing the boot-marker logic. Backoff schedule
-steeper than the PIN's: after 3 failures, 15-minute lockouts doubling to a
-24 h ceiling (`RECOVERY_BACKOFF_BASE_MINUTES = 15`, cap constant in
-`Defaults`). Separate from the PIN backoff so a curious child brute-forcing
+existing `pin_attempts` file namespace — new keys
+`recovery_consecutive_failures`, `recovery_last_failure_elapsed`, and
+`recovery_boot_marker`, sharing the boot-marker logic. Backoff schedule
+steeper than the PIN's: `RECOVERY_BACKOFF_FREE_ATTEMPTS` (3) free failures,
+then 15-minute lockouts doubling to a 24 h ceiling
+(`RECOVERY_BACKOFF_BASE_MINUTES = 15`, `RECOVERY_BACKOFF_MAX_MINUTES = 1440`
+in `Defaults`). Separate from the PIN backoff so a curious child brute-forcing
 the recovery field does not lock the parent out of the PIN they still
 remember, and vice versa.
 
@@ -224,11 +227,12 @@ generating a third secret).
 
 ### Audit / diagnostics
 
-- `AuditAction.RECOVERY_CODE_USED` (`ValueKind.NONE`, actor `PARENT`) —
-  recorded on successful break-glass unlock, visible in the shared log.
+- `AuditAction.RECOVERY_CODE_USED` (`ValueKind.NONE`, actor `PARENT`) — recorded
+  on successful break-glass unlock, visible in the shared log.
 - `AuditAction.RECOVERY_CODE_CHANGED` (rotation, as above).
-- `DiagnosticEvent.RECOVERY_UNLOCK`, `DiagnosticEvent.RECOVERY_LOCKOUT` —
-  event names and counts only, per the diagnostic log's shape contract.
+- `DiagnosticEvent.RECOVERY_UNLOCKED`, `DiagnosticEvent.RECOVERY_ATTEMPT_FAILED`,
+  and `DiagnosticEvent.PIN_RECOVERY_RESET` — event names and counts only, per
+  the diagnostic log's shape contract.
 
 ### UX summary (both mechanisms)
 
@@ -246,19 +250,22 @@ generating a third secret).
 
 ---
 
-## C. Sequencing from where the repo is now
+## C. Implementation status
 
-1. Land `PinLock.clear()` (non-verifying wipe) + `PinAttempts` reset on
-   `v1.9.0-dev` — cherry-pick from `recovery/pin-reset-v181`; `clear()` is
-   the shared primitive both mechanisms call. The branch keeps its
-   `resetPin` intent extra **out** of `v1.9.0-dev`.
-2. Mechanism B first (no sync surface, purely local — `RecoveryCode`,
-   `PinActivity` mode, backoff, audit entries, strings). Testable without
-   two devices.
-3. Mechanism A second (`SyncMessageType` entries, `RosterRules`, handler,
-   store, inbox card, quorum, TTL).
-4. Each lands with the version bump on `v1.9.0-dev` as usual; neither
-   touches the release tag discipline.
+Both mechanisms are implemented on the dev line:
+
+1. `PinLock.clear()` (non-verifying wipe) + `PinAttempts` reset are the shared
+   primitives; the recovery branches' `resetPin` intent extra stays out of
+   release builds.
+2. Mechanism B: `RecoveryCode` (PBKDF2, own backoff via `RecoveryAttempts`),
+   `PinActivity` recovery mode, `PinCredentials` atomic PIN+code write,
+   audit/diagnostics entries, strings. The default PIN change keeps the
+   existing code; an optional replacement field rotates it.
+3. Mechanism A: `SyncMessageType` entries, `RosterRules`, `PinRecoveryHandler`,
+   `PinRecoveryStore` (one open request per child device), parent inbox cards,
+   quorum, TTL, `ParentSession.lock()` on quorum reset.
+4. Each change carries the version bump on the dev line; release tag discipline
+   is unchanged.
 
 ## Data the build will make us classify
 

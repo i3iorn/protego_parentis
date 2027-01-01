@@ -18,9 +18,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Offers this phone's family to another phone on the same network.
  *
- * Reached from the connected state of the family screen, which on the managed
- * phone is already behind the PIN — so whoever is here has proved they may hand
- * the family out.
+ * Reached from the connected state of the family screen, and PIN-gated in its
+ * own right: hiding the entry point on the read-only family screen is not the
+ * only control, so opening this activity directly still asks for the parent
+ * PIN before an offer starts.
  *
  * The offer is temporary and visibly so. It stops when the countdown ends, when
  * the screen closes, and when the phone is locked. An advertisement left standing
@@ -31,8 +32,7 @@ import java.util.concurrent.TimeUnit
  * a family is being handed over, and this screen sits one step from the one
  * holding the passphrase.
  */
-class LanOfferActivity : DementorActivity() {
-    override val showsBackButton = true
+class LanOfferActivity : ParentGatedActivity() {
 
     private lateinit var column: LinearLayout
     private lateinit var status: TextView
@@ -42,33 +42,38 @@ class LanOfferActivity : DementorActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE,
-        )
 
         column = contentColumn()
         status = TextView(this).apply {
             styleAs(R.style.TextAppearance_Dementor_Subtitle)
         }
-
-        column.addView(screenTitle(getString(R.string.pair_offer_title)))
-        column.addView(bodyText(getString(R.string.pair_offer_intro)))
-        // The one caveat worth stating rather than burying: the family code — not
-        // the passphrase — crosses the network here.
-        column.addView(captionText(getString(R.string.pair_network_warning)))
-        column.addView(card { addView(status) })
         showColumn(column)
     }
 
-    override fun onStart() {
-        super.onStart()
+    override fun onGatedContentVisible() {
         if (!SyncConfigStore(this).load().isUsable) {
             // Nothing to offer. Reachable if the family was left in another window.
             finish()
             return
         }
-        begin()
+        render()
+        if (offer == null) begin()
+    }
+
+    override fun onGatedContentHidden() {
+        end()
+        column.removeAllViews()
+    }
+
+    private fun render() {
+        column.removeAllViews()
+        column.addView(screenTitle(getString(R.string.pair_offer_title)))
+        column.addView(bodyText(getString(R.string.pair_offer_intro)))
+        // The one caveat worth stating rather than burying: the family code — not
+        // the passphrase — crosses the network here.
+        column.addView(captionText(getString(R.string.pair_network_warning)))
+        (status.parent as? android.view.ViewGroup)?.removeView(status)
+        column.addView(card { addView(status) })
     }
 
     /** Stopped in onStop rather than onDestroy: a backgrounded phone stops offering. */

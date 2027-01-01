@@ -79,17 +79,23 @@ class WeekActivity : DementorActivity() {
             topAppLimit = resources.getInteger(R.integer.week_top_apps),
         )
 
-        container.addView(title(formatDuration(summary.total), 34f))
+        container.addView(
+            TextView(this).apply {
+                text = formatDuration(summary.total)
+                styleAs(R.style.TextAppearance_Dementor_Display)
+                setPadding(0, dimen(R.dimen.space_xl), 0, dimen(R.dimen.space_xxs))
+            },
+        )
         container.addView(bodyText(getString(R.string.week_total_caption)))
         container.addView(
             bodyText(getString(R.string.week_average, formatDuration(summary.dailyAverage))),
         )
         container.addView(deltaLine(UsageAggregates.delta(thisWeek, lastWeek), lastWeek))
 
-        container.addView(title(getString(R.string.week_by_day), 20f))
+        container.addView(subHeading(getString(R.string.week_by_day), R.style.TextAppearance_Dementor_Subtitle))
         renderBars(thisWeek, today)
 
-        container.addView(title(getString(R.string.week_top_apps), 20f))
+        container.addView(subHeading(getString(R.string.week_top_apps), R.style.TextAppearance_Dementor_Subtitle))
         if (summary.topApps.isEmpty()) {
             container.addView(bodyText(getString(R.string.week_no_apps)))
         } else {
@@ -211,12 +217,6 @@ class WeekActivity : DementorActivity() {
         date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
         date.dayOfMonth,
     )
-
-    private fun title(text: String, size: Float) = TextView(this).apply {
-        this.text = text
-        textSize = size
-        setPadding(0, dimen(R.dimen.space_xl), 0, dimen(R.dimen.space_xxs))
-    }
 
     companion object {
         fun intent(context: Context) = Intent(context, WeekActivity::class.java)

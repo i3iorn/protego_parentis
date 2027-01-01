@@ -89,6 +89,12 @@ internal class FakeDevicePolicyPort(
     /** Set to refuse the next change, standing in for a package that cannot serve as one. */
     var refuseVpn: Boolean = false
 
+    /** How many times the blocking tunnel was asked to rebuild. */
+    var vpnRestarts = 0
+
+    /** Set to refuse a tunnel rebuild, standing in for a service start that fails. */
+    var refuseVpnRestart: Boolean = false
+
     override fun lockScreen() {
         locks++
     }
@@ -107,6 +113,12 @@ internal class FakeDevicePolicyPort(
     override fun setAlwaysOnVpn(packageName: String?): Boolean {
         if (refuseVpn) return false
         alwaysOnVpn = packageName
+        return true
+    }
+
+    override fun restartBlockingVpn(): Boolean {
+        if (refuseVpnRestart) return false
+        vpnRestarts++
         return true
     }
 
@@ -445,6 +457,73 @@ class PolicyReconcilerTest {
 
         assertFalse(result.vpnChanged)
         assertTrue(result.invariantViolations.any { it.contains("always-on VPN") })
+    }
+
+    @Test
+    fun `adding an app to the network-blocked set rebuilds the tunnel`() {
+        val port = FakeDevicePolicyPort()
+        val reconciler = PolicyReconciler(port, SELF)
+
+        reconciler.reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME)))
+        val result = reconciler
+            .reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME, YOUTUBE)))
+
+        assertEquals(1, port.vpnRestarts)
+        assertEquals(SELF.value, port.alwaysOnVpn)
+        assertTrue(result.vpnChanged)
+    }
+
+    @Test
+    fun `removing an app from the network-blocked set rebuilds the tunnel`() {
+        val port = FakeDevicePolicyPort()
+        val reconciler = PolicyReconciler(port, SELF)
+
+        reconciler.reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME, YOUTUBE)))
+        val result = reconciler.reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME)))
+
+        assertEquals(1, port.vpnRestarts)
+        assertTrue(result.vpnChanged)
+    }
+
+    @Test
+    fun `an unchanged network-blocked set leaves the tunnel alone`() {
+        val port = FakeDevicePolicyPort()
+        val reconciler = PolicyReconciler(port, SELF)
+
+        reconciler.reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME)))
+        val result = reconciler.reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME)))
+
+        assertEquals(0, port.vpnRestarts)
+        assertFalse(result.vpnChanged)
+    }
+
+    /**
+     * The first pass of a fresh reconciler (a screen constructing its own)
+     * must not rebuild a tunnel it has no evidence is stale: a process restart
+     * also restarts the always-on service, which reads the current policy.
+     */
+    @Test
+    fun `the first pass of a reconciler does not rebuild an existing tunnel`() {
+        val port = FakeDevicePolicyPort().apply { alwaysOnVpn = SELF.value }
+
+        val result = PolicyReconciler(port, SELF)
+            .reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME)))
+
+        assertEquals(0, port.vpnRestarts)
+        assertFalse(result.vpnChanged)
+    }
+
+    @Test
+    fun `a tunnel that cannot be rebuilt is reported as a violation`() {
+        val port = FakeDevicePolicyPort().apply { refuseVpnRestart = true }
+        val reconciler = PolicyReconciler(port, SELF)
+
+        reconciler.reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME)))
+        val result = reconciler
+            .reconcile(policy(), enforcement().copy(networkBlocked = setOf(GAME, YOUTUBE)))
+
+        assertFalse(result.vpnChanged)
+        assertTrue(result.invariantViolations.any { it.contains("blocking VPN") })
     }
 
     /** A filter that can be switched off in Settings is decoration. */

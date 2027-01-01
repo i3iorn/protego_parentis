@@ -5,6 +5,7 @@ import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.Condition
 import dev.schrammel.protego_parentis.model.GrantTarget
+import dev.schrammel.protego_parentis.model.PackageName
 import dev.schrammel.protego_parentis.model.RequestState
 import dev.schrammel.protego_parentis.model.RuleEffect
 import dev.schrammel.protego_parentis.model.RuleTarget
@@ -12,7 +13,10 @@ import dev.schrammel.protego_parentis.rules.ContextRuleCodec
 import dev.schrammel.protego_parentis.rules.ContextRuleStore
 import dev.schrammel.protego_parentis.rules.GrantStore
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
+import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.rules.snapshot
+import dev.schrammel.protego_parentis.rules.PolicySnapshot
+import dev.schrammel.protego_parentis.rules.StoredCategory
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.security.PinLock
@@ -29,6 +33,7 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PLACE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RADIUS
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RECIPIENT_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_REASON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_REQUEST_ID
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_REVOKED_ID
@@ -56,6 +61,7 @@ import dev.schrammel.protego_parentis.sync.core.Vouch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -187,6 +193,33 @@ class SyncReceiverTest {
         val chunks = MessageFragments.split(message.id, envelope, maxWireChars)
         return order(chunks).map { receiver.receiveEnvelope(key, it) }.any { it }
     }
+
+    private fun blankSnapshotJson(): String = PolicySnapshot(
+        version = 0L,
+        dailyLimitMinutes = 120,
+        categories = listOf(StoredCategory(id = "games", name = "Games", limitMinutes = 60, packages = setOf("com.example.a"))),
+        appLimits = mapOf("com.example.a" to 30),
+        exemptPackages = setOf("com.example.school"),
+        blockedPackages = setOf("com.example.bad"),
+        hiddenPackages = setOf("com.example.hidden"),
+        networkBlockedPackages = setOf("com.example.offline"),
+        installPolicy = "GATED",
+        installWindowUntil = 1_700_000_000_000L,
+        webFilterProfile = "ADULT",
+        webFilterCustomHost = "",
+        webFilterSafeSearch = true,
+        webFilterYoutube = true,
+        webFilterIncognito = false,
+        webFilterBlockedUrls = setOf("example.com"),
+        webFilterAllowedUrls = setOf("homework.example.com"),
+        webFilterSuspendBrowsers = false,
+        webFilterCountVisits = true,
+        goalEnabled = true,
+        goalMaxMinutes = 90,
+        goalPrize = "Extra bonus time",
+        disabledFeatures = setOf("WEB_ACTIVITY"),
+    ).encode()
+
 
     // ---------- the poll cursor ----------
 
@@ -778,6 +811,105 @@ class SyncReceiverTest {
         assertTrue(Audit.entries(context).any { it.action == AuditAction.BONUS_GRANTED })
     }
 
+    @Test
+    fun `bonus time addressed to a sibling phone is not this phone's to grant`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        val applied = deliver(
+            message(
+                parent,
+                SyncMessageType.BONUS_GRANTED,
+                SyncRole.PARENT,
+                fields = mapOf(
+                    FIELD_MINUTES to "15",
+                    FIELD_TARGET to SyncTargets.encode(GrantTarget.Device),
+                    FIELD_RECIPIENT_DEVICE to "some-other-child",
+                ),
+            ),
+            parent,
+        )
+
+        assertFalse(applied)
+        val granted = GrantStore(context).active(Instant.now())
+            .filter { it.target == GrantTarget.Device }
+            .sumOf { it.amount.inWholeMinutes }
+        assertEquals(0, granted)
+    }
+
+    @Test
+    fun `bonus time addressed to this phone is granted`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        val applied = deliver(
+            message(
+                parent,
+                SyncMessageType.BONUS_GRANTED,
+                SyncRole.PARENT,
+                fields = mapOf(
+                    FIELD_MINUTES to "15",
+                    FIELD_TARGET to SyncTargets.encode(GrantTarget.Device),
+                    // setUp pins this phone's id to "receiving-device".
+                    FIELD_RECIPIENT_DEVICE to "receiving-device",
+                ),
+            ),
+            parent,
+        )
+
+        assertTrue(applied)
+        val granted = GrantStore(context).active(Instant.now())
+            .filter { it.target == GrantTarget.Device }
+            .sumOf { it.amount.inWholeMinutes }
+        assertTrue(granted >= 15)
+    }
+
+    // ---------- POLICY_SNAPSHOT ----------
+
+
+
+    @Test
+    fun `a child-signed POLICY_SNAPSHOT is accepted and attributed to its sender`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val childA = keyPair()
+        enroll(childA, SyncRole.CHILD, "Child A's phone")
+
+        val message = SyncMessage(
+            id = "m-policy-snap-A",
+            type = SyncMessageType.POLICY_SNAPSHOT,
+            sender = Fingerprints.of(childA.public.encoded).value,
+            sentAt = now,
+            fields = mapOf(FIELD_POLICY_JSON to blankSnapshotJson()),
+            senderKey = Fingerprints.encodeKey(childA.public.encoded),
+            senderRole = SyncRole.CHILD,
+            senderName = "Child A's phone",
+        )
+        val delivered = deliver(message, childA)
+        assertTrue(delivered)
+    }
+
+    @Test
+    fun `a parent-signed POLICY_SNAPSHOT is refused as not-a-child`() {
+        RoleStore(context).choose(DeviceRole.PARENT)
+        val parentB = keyPair()
+        enroll(parentB, SyncRole.PARENT, "Mum's phone")
+
+        val message = SyncMessage(
+            id = "m-policy-snap-parent",
+            type = SyncMessageType.POLICY_SNAPSHOT,
+            sender = Fingerprints.of(parentB.public.encoded).value,
+            sentAt = now,
+            fields = mapOf(FIELD_POLICY_JSON to blankSnapshotJson()),
+            senderKey = Fingerprints.encodeKey(parentB.public.encoded),
+            senderRole = SyncRole.PARENT,
+            senderName = "Mum's phone",
+        )
+        val delivered = deliver(message, parentB)
+        assertFalse(delivered)
+    }
+
     // ---------- applyAppDecision ----------
 
     @Test
@@ -800,6 +932,98 @@ class SyncReceiverTest {
         assertTrue("com.example.new" in LocalPolicyStore(context).blockedPackages)
         Audit.awaitIdle()
         assertTrue(Audit.entries(context).any { it.action == AuditAction.APP_BLOCK_CHANGED })
+    }
+
+    // ---------- applyAppDecision unblock ----------
+
+    @Test
+    fun `a parent's decision on a new app is applied and records a ContextRule block`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        // First, verify the app is not blocked
+        val before = LocalPolicyStore(context).blockedPackages
+        assertFalse("com.example.new" in before)
+
+        // Deliver APP_DECIDED with BLOCKED=true
+        val applied = deliver(
+            message(
+                parent,
+                SyncMessageType.APP_DECIDED,
+                SyncRole.PARENT,
+                fields = mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to "true"),
+            ),
+            parent,
+        )
+
+        assertTrue(applied)
+        // Verify the block is recorded in LocalPolicyStore
+        assertTrue("com.example.new" in LocalPolicyStore(context).blockedPackages)
+
+        // Verify the ContextRule exists in ContextRuleStore
+        val rule = ContextRuleStore(context).rules.firstOrNull { it.id == MigratedRuleIds.appBlock(PackageName("com.example.new")) }
+        assertNotNull(rule)
+        val r = rule!!
+        assertEquals("Apps", r.name)
+        assertEquals(true, r.enabled)
+        assertEquals(Condition.Always, r.condition)
+        assertEquals(RuleEffect.Block(hidden = false), r.effect)
+        val target = r.target
+        if (target is RuleTarget.Apps) {
+            assertEquals(setOf(PackageName("com.example.new")), target.packages)
+        } else {
+            throw AssertionError("expected Apps target")
+        }
+
+        // Audit verification
+        Audit.awaitIdle()
+        assertTrue(Audit.entries(context).any { it.action == AuditAction.APP_BLOCK_CHANGED })
+    }
+
+    // ---------- applyAppDecision unblock ----------
+
+    @Test
+    fun `a parent's unblock decision deletes the ContextRule block`() {
+        RoleStore(context).choose(DeviceRole.CHILD)
+        val parent = keyPair()
+        enroll(parent, SyncRole.PARENT, "Mum's phone")
+
+        // First, block the app
+        val appliedBlock = deliver(
+            message(
+                parent,
+                SyncMessageType.APP_DECIDED,
+                SyncRole.PARENT,
+                fields = mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to "true"),
+            ),
+            parent,
+        )
+        assertTrue(appliedBlock)
+        assertTrue("com.example.new" in LocalPolicyStore(context).blockedPackages)
+
+        // Verify the ContextRule exists
+        val blockRule = ContextRuleStore(context).rules.firstOrNull { it.id == MigratedRuleIds.appBlock(PackageName("com.example.new")) }
+        assertNotNull(blockRule)
+
+        // Now unblock (blocked=false)
+        val unblockApplied = deliver(
+            message(
+                parent,
+                SyncMessageType.APP_DECIDED,
+                SyncRole.PARENT,
+                fields = mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to "false"),
+            ),
+            parent,
+        )
+        assertTrue(unblockApplied)
+
+        // Verify the block is removed
+        assertFalse("com.example.new" in LocalPolicyStore(context).blockedPackages)
+
+        // Verify the ContextRule is gone
+        val rule = ContextRuleStore(context).rules.firstOrNull { it.id == MigratedRuleIds.appBlock(PackageName("com.example.new")) }
+        assertNull(rule)
     }
 
     // ---------- onStateChanged: a remote policy write ----------

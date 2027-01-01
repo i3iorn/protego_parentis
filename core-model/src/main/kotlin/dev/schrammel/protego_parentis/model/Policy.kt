@@ -93,7 +93,7 @@ data class Policy(
      * offline it is a much lighter touch.
      */
     val networkBlockedPackages: Set<PackageName> = emptySet(),
-    val installPolicy: InstallPolicy = InstallPolicy.NOTIFY,
+    val installPolicy: InstallPolicy = InstallPolicy.GATED,
     /**
      * When a parent-opened installation window closes, under [InstallPolicy.GATED].
      *

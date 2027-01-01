@@ -11,9 +11,10 @@ import java.time.Instant
  *
  * The child's end holds the one request it has raised — its nonce and when —
  * and nothing else: an approval arriving for a superseded or expired nonce is
- * refused against exactly this record. The parent's end holds the one request
- * it has been asked to approve, so the inbox card has something to render and
- * the approval something to bind to.
+ * refused against exactly this record. The parent's end holds one open request
+ * per child device, keyed by that child's device id, so a second child asking
+ * does not overwrite the first; the inbox renders every pending request and the
+ * approval binds to the request's own nonce and child.
  *
  * Not a rule store: nothing here decides what a child may do or for how long,
  * so it stays out of [dev.schrammel.protego_parentis.rules] and the
@@ -50,20 +51,42 @@ class PinRecoveryStore(context: Context) {
         }
     }
 
-    // ---- the parent's end: the request awaiting a decision ----
+    // ---- the parent's end: requests awaiting a decision, one per child ----
 
-    /** The request a child raised and no parent has answered yet, or null. */
-    fun incomingRequest(): IncomingRequest? {
-        val nonce = prefs.getString(KEY_INCOMING_NONCE, null) ?: return null
-        val childId = prefs.getString(KEY_INCOMING_CHILD_ID, null) ?: return null
-        val receivedAt = prefs.getLong(KEY_INCOMING_RECEIVED_AT, 0L)
-        if (receivedAt <= 0L) return null
-        return IncomingRequest(
-            nonce = nonce,
-            childDevice = childId,
-            childName = prefs.getString(KEY_INCOMING_CHILD_NAME, null).orEmpty(),
-            receivedAt = Instant.ofEpochMilli(receivedAt),
-        )
+    /** Every stored request, most recently received first. */
+    fun incomingRequests(): List<IncomingRequest> {
+        val keys = prefs.all.keys
+        return keys
+            .filter { it.startsWith(KEY_INCOMING_PREFIX) && it.endsWith(KEY_INCOMING_NONCE_SUFFIX) }
+            .mapNotNull { nonceKey ->
+                val childId = nonceKey
+                    .removePrefix(KEY_INCOMING_PREFIX)
+                    .removeSuffix(KEY_INCOMING_NONCE_SUFFIX)
+                if (childId.isEmpty()) return@mapNotNull null
+                val nonce = prefs.getString(nonceKey, null) ?: return@mapNotNull null
+                val receivedAt = prefs.getLong(incomingKey(childId, KEY_INCOMING_RECEIVED_SUFFIX), 0L)
+                if (receivedAt <= 0L) return@mapNotNull null
+                IncomingRequest(
+                    nonce = nonce,
+                    childDevice = childId,
+                    childName = prefs.getString(
+                        incomingKey(childId, KEY_INCOMING_NAME_SUFFIX),
+                        null,
+                    ).orEmpty(),
+                    receivedAt = Instant.ofEpochMilli(receivedAt),
+                )
+            }
+            .sortedByDescending { it.receivedAt }
+    }
+
+    /** The newest stored request, or the one for [childDevice] when given. */
+    fun incomingRequest(childDevice: String? = null): IncomingRequest? {
+        val requests = incomingRequests()
+        return if (childDevice == null) {
+            requests.firstOrNull()
+        } else {
+            requests.firstOrNull { it.childDevice == childDevice }
+        }
     }
 
     fun saveIncomingRequest(
@@ -73,21 +96,39 @@ class PinRecoveryStore(context: Context) {
         now: Instant,
     ) {
         prefs.edit(commit = true) {
-            putString(KEY_INCOMING_NONCE, nonce)
-            putString(KEY_INCOMING_CHILD_ID, childDevice)
-            putString(KEY_INCOMING_CHILD_NAME, childName)
-            putLong(KEY_INCOMING_RECEIVED_AT, now.toEpochMilli())
+            removeLegacyIncomingKeys()
+            putString(incomingKey(childDevice, KEY_INCOMING_NONCE_SUFFIX), nonce)
+            putString(incomingKey(childDevice, KEY_INCOMING_NAME_SUFFIX), childName)
+            putLong(incomingKey(childDevice, KEY_INCOMING_RECEIVED_SUFFIX), now.toEpochMilli())
         }
     }
 
-    fun clearIncomingRequest() {
+    /** Clears one child's stored request, or every incoming request when null. */
+    fun clearIncomingRequest(childDevice: String? = null) {
         prefs.edit(commit = true) {
-            remove(KEY_INCOMING_NONCE)
-            remove(KEY_INCOMING_CHILD_ID)
-            remove(KEY_INCOMING_CHILD_NAME)
-            remove(KEY_INCOMING_RECEIVED_AT)
+            if (childDevice != null) {
+                remove(incomingKey(childDevice, KEY_INCOMING_NONCE_SUFFIX))
+                remove(incomingKey(childDevice, KEY_INCOMING_NAME_SUFFIX))
+                remove(incomingKey(childDevice, KEY_INCOMING_RECEIVED_SUFFIX))
+            } else {
+                prefs.all.keys
+                    .filter { it.startsWith(KEY_INCOMING_PREFIX) }
+                    .forEach { remove(it) }
+                removeLegacyIncomingKeys()
+            }
         }
     }
+
+    /** Shared by the two incoming-request edits. */
+    private fun android.content.SharedPreferences.Editor.removeLegacyIncomingKeys() {
+        remove(KEY_LEGACY_INCOMING_NONCE)
+        remove(KEY_LEGACY_INCOMING_CHILD_ID)
+        remove(KEY_LEGACY_INCOMING_CHILD_NAME)
+        remove(KEY_LEGACY_INCOMING_RECEIVED_AT)
+    }
+
+    private fun incomingKey(childDevice: String, field: String) =
+        "$KEY_INCOMING_PREFIX$childDevice$field"
 
     /** The request this phone raised, awaiting parent approval. */
     data class OpenRequest(val nonce: String, val raisedAt: Instant) {
@@ -128,9 +169,16 @@ class PinRecoveryStore(context: Context) {
         const val KEY_OPEN_NONCE = "open_nonce"
         const val KEY_OPEN_RAISED_AT = "open_raised_at"
         const val KEY_OPEN_APPROVALS = "open_approvals"
-        const val KEY_INCOMING_NONCE = "incoming_nonce"
-        const val KEY_INCOMING_CHILD_ID = "incoming_child_id"
-        const val KEY_INCOMING_CHILD_NAME = "incoming_child_name"
-        const val KEY_INCOMING_RECEIVED_AT = "incoming_received_at"
+
+        const val KEY_INCOMING_PREFIX = "incoming_request:"
+        const val KEY_INCOMING_NONCE_SUFFIX = ":nonce"
+        const val KEY_INCOMING_NAME_SUFFIX = ":name"
+        const val KEY_INCOMING_RECEIVED_SUFFIX = ":received_at"
+
+        // Single-request keys written by the first build of PIN recovery.
+        const val KEY_LEGACY_INCOMING_NONCE = "incoming_nonce"
+        const val KEY_LEGACY_INCOMING_CHILD_ID = "incoming_child_id"
+        const val KEY_LEGACY_INCOMING_CHILD_NAME = "incoming_child_name"
+        const val KEY_LEGACY_INCOMING_RECEIVED_AT = "incoming_received_at"
     }
 }

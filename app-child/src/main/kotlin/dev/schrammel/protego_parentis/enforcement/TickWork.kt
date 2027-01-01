@@ -60,6 +60,8 @@ internal class TickWork(
     private val locator: Executor,
     /** The service's own notification; a tick reports through this. */
     private val onNotification: (String) -> Unit,
+    /** Starts a background Nightscout refresh when due; injected in tests (#308). */
+    private val refreshGlucoseSource: (Context) -> Unit = { GlucoseSource.refreshIfDue(it) },
 ) {
 
     /** Runs one pass and returns how long to wait before doing it again. */
@@ -151,8 +153,9 @@ internal class TickWork(
             .onFailure { Log.w(TAG, "Could not check saved places", it) }
 
         runCatching { refreshPlaceFix(snapshot) }
-        runCatching { refreshGlucose(snapshot) }
             .onFailure { Log.w(TAG, "Could not refresh the place fix", it) }
+        runCatching { refreshGlucose(snapshot) }
+            .onFailure { Log.w(TAG, "Could not refresh glucose", it) }
 
         runCatching { publishBrowsing(snapshot.usage.snapshot.policyDay) }
             .onFailure { Log.w(TAG, "Could not send the browsing summary", it) }
@@ -192,7 +195,7 @@ internal class TickWork(
     /** Starts a Nightscout fetch if a rule reads glucose and the last one is old enough. */
     private fun refreshGlucose(snapshot: EnforcementSnapshot) {
         if (!ContextSignals.readsGlucose(snapshot.policy.contextRules)) return
-        GlucoseSource.refreshIfDue(context)
+        refreshGlucoseSource(context)
     }
 
     /**

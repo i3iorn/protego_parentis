@@ -35,10 +35,10 @@ class RealNotificationUx(context: Context) : NotificationUx {
     }
 
     override fun openRequestInbox(requestCode: Int) =
-        pendingIntentFor(requestCode, RequestInboxActivity.intent(appContext))
+        pendingIntentWithHomeRoot(requestCode, InboxActivity.intent(appContext))
 
     override fun openParentInbox(requestCode: Int) =
-        pendingIntentFor(requestCode, ParentInboxActivity.intent(appContext))
+        pendingIntentWithHomeRoot(requestCode, InboxActivity.intent(appContext))
 
     override fun openParentDevice(requestCode: Int) =
         pendingIntentFor(requestCode, ParentDeviceActivity.intent(appContext))

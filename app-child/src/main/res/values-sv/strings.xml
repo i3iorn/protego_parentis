@@ -342,7 +342,7 @@
     <string name="diagnostics_clear_confirm">Detta raderar allt som hittills registrerats, inklusive senaste felet nedan om det finns ett. Det kan inte ångras.</string>
     <string name="diagnostics_empty">Inget registrerat än.</string>
     <string name="diagnostics_crash_header">Senaste felet</string>
-    <string name="diagnostics_crash_body">Regeltillämpningen misslyckades och försöker igen på egen hand. Det här är den tekniska detaljen bakom det — den kan nämna namnet på en regel, kategori eller plats, till skillnad från loggen ovan. Visas bara här, och skickas med om du delar loggen.</string>
+    <string name="diagnostics_crash_body">Regeltillämpningen misslyckades och försöker igen på egen hand. Det här är den tekniska detaljen bakom det — bara undantagsklassnamn och kodplatser i appen; meddelanden som kan nämna en regel, kategori eller plats tas bort innan de sparas. Den är krypterad på den här telefonen och skickas aldrig; visas bara här och följer med om du delar loggen.</string>
 
     <!-- OTA-uppdateringar. -->
     <string name="update_version">Version %1$s</string>
@@ -681,6 +681,7 @@
     <string name="parent_row_inbox_detail">Svara på önskemål om mer tid</string>
     <string name="parent_row_rules">Regler</string>
     <string name="parent_row_rules_detail">Den dagliga gränsen, läggdags och regler för var eller när de gäller</string>
+    <string name="parent_child_chip_selected">%1$s, vald</string>
     <string name="parent_row_audit">Historik</string>
     <string name="parent_row_audit_detail">Allt som ändrats, och vem som ändrade det</string>
     <string name="parent_row_sync">Familjeanslutning</string>
@@ -688,6 +689,7 @@
 
     <string name="parent_bonus_title">Skicka extratid</string>
     <string name="parent_bonus_body">Extra minuter för i dag, utöver den dagliga gränsen. De försvinner klockan 04 och ändrar inte reglerna.</string>
+    <string name="parent_bonus_recipient">Till %1$s</string>
     <string name="parent_bonus_note">Det här gäller hela telefonen. Gränser för en enskild app eller kategori kan bara fyllas på från telefonen själv, som är den enda som vet vad som är installerat.</string>
     <plurals name="parent_bonus_sent">
         <item quantity="one">Skickat: %1$d extra minut.</item>
@@ -1016,6 +1018,8 @@
     <string name="recovery_code_show_once">Skriv ner koden och förvara den säkert. Den visas bara den här ena gången; den låser upp reglerna om PIN-koden skulle tappas bort.</string>
     <string name="recovery_code_copy">Kopiera</string>
     <string name="recovery_code_done">Klar</string>
+    <string name="recovery_code_new_hint">Ny återställningskod (valfritt; lämna tomt för att behålla den nuvarande)</string>
+    <string name="recovery_code_invalid">Använd 16 bokstäver och siffror från återställningskodens alfabet.</string>
     <string name="recovery_wrong">Koden stämmer inte.</string>
     <plurals name="recovery_locked_out">
         <item quantity="one">För många felaktiga koder. Vänta %d sekund.</item>
@@ -1122,6 +1126,8 @@
     <string name="rules_row_places_alerts_detail">Ett meddelande när telefonen når eller lämnar en sparad plats</string>
     <string name="rules_row_places">Platser</string>
     <string name="rules_row_places_detail">Byt namn på, ändra storlek på, eller ta bort en sparad plats</string>
+    <string name="rules_row_places_both">Platser och ankomster</string>
+    <string name="rules_row_places_both_detail">Sparade platser, och ett meddelande när telefonen når eller lämnar en plats</string>
     <string name="places_alerts_enable">Skicka ankomster och avfärder</string>
     <string name="places_alerts_hint">Skickar platsens namn, aldrig en position. Positioner skickas bara när en förälder frågar, eller vid nödläge.</string>
 
@@ -1243,6 +1249,7 @@
     <string name="restore_action">Återställ</string>
     <string name="restore_bad_file">Den filen är inte en familjeexport.</string>
     <string name="restore_open_failed">Exporten gick inte att öppna — stämmer lösenfrasen, och är filen hel?</string>
+    <string name="restore_apply_failed">Återställningen blev inte klar. Ingenting på telefonen har ändrats — försök igen.</string>
     <string name="restore_done">Familjen återställd. Den här telefonen väntar nu på en förälders godkännande, som vilken ny telefon som helst.</string>
     <string name="drawer_search_hint">Hoppa till…</string>
     <string name="drawer_no_match">Inget med det namnet. Testa en del av ett ord.</string>
@@ -1459,8 +1466,13 @@
     <string name="perms_owner_header">Att blockera, inte bara mäta</string>
     <string name="perms_owner_done">Telefonen är hanterad. Reglerna tillämpas.</string>
     <string name="perms_owner_missing">Telefonen är inte hanterad. Ingenting blockeras.</string>
-    <string name="perms_owner_why">Att mäta kräver bara användningsåtkomst. Att faktiskt hindra en app från att öppnas kräver att Android ger appen enhetsägarkontroll, och det gör Android bara under uppsättningen — på en telefon som just återställts.</string>
-    <string name="perms_owner_steps">1. Säkerhetskopiera allt på telefonen. Allt kommer att raderas.\n2. Fabriksåterställ den.\n3. På allra första ”Välkommen”-skärmen, tryck sex gånger på samma ställe för att öppna QR-läsaren.\n4. Skanna uppsättningskoden från den andra telefonen.\n\nDet går inte att göra i efterhand utan att återställa igen.</string>
+    <string name="perms_owner_why">Measuring needs only usage access. Stopping an app needs device-owner control, which Android hands out during setup — on a phone that has just been reset, or via adb.</string>
+    <string name="perms_owner_steps">`Run: `adb shell dpm set-device-owner dev.schrammel.protego_parentis/.dpc.DementorDeviceAdminReceiver`
+
+On a phone that is not yet managed, open Settings 2192 Apps 2192 [this app] 2192
+  Permissions 2192 Device admin and enable the admin. Then open the app and
+  complete Family Join. On a managed phone this screen says the phone is
+  already managed and stops.</string>
     <string name="perms_owner_warning">Värt att bestämma tillsammans i stället för att överrumpla någon med. Utan det mäter appen ärligt och rapporterar ärligt — den kan bara inte blockera.</string>
 
     <string name="join_suggest_passphrase">Föreslå en stark</string>
@@ -1597,16 +1609,4 @@
     <string name="lock_status_opens_at">Öppnas igen kl %1$s</string>
     <string name="lock_status_countdown">%1$s — kl %2$s</string>
     <string name="lock_status_remaining">Tid kvar på enheten: %1$s</string>
-    <string name="rules_share_export">Exportera regler</string>
-    <string name="rules_share_export_detail">Spara barnets kompletta regelsett som en fil att dela med en annan familj</string>
-    <string name="rules_share_import">Importera regler</string>
-    <string name="rules_share_import_detail">Använd ett regelsett som en annan familj har delat. Det ersätter motsvarande regler och l\u00e4gger till sina kategorier, scheman, platser och automatiska godk\u00e4nnanden.</string>
-    <string name="rules_share_import_summary">%1$d kontextregler, %2$d kategorier, %3$d scheman, %4$d platser, %5$d automatiska godk\u00e4nnanden</string>
-    <string name="rules_share_import_note">Filen kan inneh\u00e5lla platsnamn och platser. Glukosregler kr\u00e4ver att den mottagande familjen sj\u00e4lv kopplar sitt Nightscout-konto innan de kan l\u00f6sa ut.</string>
-    <string name="rules_share_pick_child">Vilket barns regler?</string>
-    <string name="rules_share_no_child">Inget hanterat barn \u00e4nnu</string>
-    <string name="rules_share_nothing">Inga regler har kommit fram f\u00f6r det h\u00e4r barnet \u00e4nnu</string>
-    <string name="rules_share_bad_file">Filen \u00e4r inte ett regelsett som appen f\u00f6rst\u00e5r</string>
-    <string name="rules_share_done">Klart</string>
-    <string name="rules_share_file_error">Kunde inte skriva filen</string>
 </resources>

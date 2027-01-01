@@ -198,7 +198,7 @@ class CategoryEditActivity : ParentGatedActivity() {
         }
         content.addView(nameInput)
 
-        content.addView(heading(getString(R.string.category_limit_header), 20f))
+        content.addView(subHeading(getString(R.string.category_limit_header), R.style.TextAppearance_Dementor_Subtitle))
         content.addView(
             limitSliderBlock(
                 initialMinutes = limitMinutes,
@@ -208,7 +208,7 @@ class CategoryEditActivity : ParentGatedActivity() {
             },
         )
 
-        content.addView(heading(getString(R.string.category_apps_header), 20f))
+        content.addView(subHeading(getString(R.string.category_apps_header), R.style.TextAppearance_Dementor_Subtitle))
         appsSummary = TextView(this).apply { styleAs(R.style.TextAppearance_Dementor_Body) }
         content.addView(appsSummary)
 
@@ -234,7 +234,7 @@ class CategoryEditActivity : ParentGatedActivity() {
 
         content.addView(
             headingWithInfo(
-                heading(getString(R.string.category_nested_header), 20f),
+                subHeading(getString(R.string.category_nested_header), R.style.TextAppearance_Dementor_Subtitle),
                 R.string.category_nested_info_title,
                 R.string.category_nested_info_body,
             ),
@@ -447,12 +447,6 @@ class CategoryEditActivity : ParentGatedActivity() {
                 .sorted()
                 .joinToString(", ")
         }
-    }
-
-    private fun heading(text: String, size: Float) = TextView(this).apply {
-        this.text = text
-        textSize = size
-        setPadding(0, dimen(R.dimen.screen_padding), 0, dimen(R.dimen.space_xs))
     }
 
     companion object {

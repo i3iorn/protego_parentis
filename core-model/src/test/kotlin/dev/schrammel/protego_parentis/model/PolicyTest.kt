@@ -243,16 +243,15 @@ class UsageSnapshotTest {
     }
 
     @Test
-    fun `device total is tracked separately from the per-app sum`() {
-        // They legitimately disagree: exempt apps count in byPackage but not
-        // against the device budget.
+    fun `device total includes time spent in exempt apps`() {
+        // An exemption lifts restrictions; it does not remove time already used.
         val snapshot = UsageSnapshot(
             policyDay = java.time.LocalDate.parse("2026-08-21"),
-            deviceTotal = 30.minutes,
+            deviceTotal = 50.minutes,
             byPackage = mapOf(GAME to 30.minutes, DIALER to 20.minutes),
         )
 
-        assertEquals(30.minutes, snapshot.deviceTotal)
+        assertEquals(50.minutes, snapshot.deviceTotal)
         assertEquals(20.minutes, snapshot.forPackage(DIALER))
     }
 }

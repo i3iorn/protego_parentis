@@ -265,14 +265,16 @@ class RosterReplication(context: Context) {
     /**
      * Enrols anything the family has agreed on that this phone does not have.
      *
-     * Deliberately additive. Removing a device from the local roster because the
-     * replica lacks it would let an empty or lagging replica un-trust the whole
-     * family, and trust is the one thing that must fail closed — a revoke is an
-     * explicit local action, not the absence of a record.
+     * Mere absence is still ignored: a lagging replica must not un-trust the
+     * whole family. An explicit tombstone is different — it is the replicated
+     * record of a revocation that may have been published while this phone was
+     * offline past the relay's retention, so a tombstoned roster id (with no
+     * live fields left) removes that device from the local roster.
      */
     fun pullIntoRoster() {
         val self = LocalDeviceId.current()
         val held = roster.devices.map { it.id.value }.toSet()
+        val root = "${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}"
 
         state.idsUnder(ReplicationRules.ROSTER)
             .filterNot { it == self || it in held }
@@ -305,6 +307,29 @@ class RosterReplication(context: Context) {
                     // the one place it was missing.
                     RequestNotifier(appContext).notifyDeviceAdded(name)
                 }
+            }
+
+        val liveIds = state.idsUnder(ReplicationRules.ROSTER)
+        val tombstonedIds = state.entries
+            .filter { (path, entry) -> entry.isTombstone && path.startsWith(root) }
+            .keys
+            .mapNotNull { path ->
+                path.removePrefix(root).substringBefore(ReplicationRules.SEPARATOR).takeIf(String::isNotEmpty)
+            }
+            .toSet()
+        tombstonedIds
+            .filterNot { it == self || it in liveIds }
+            .forEach { id ->
+                val target = roster.devices.firstOrNull { it.id.value == id } ?: return@forEach
+                if (!Enrolment.shouldAcceptRevoke(target.role)) return@forEach
+                roster.revoke(target.id)
+                Audit.record(
+                    context = appContext,
+                    actor = AuditActor.PARENT,
+                    action = AuditAction.DEVICE_REVOKED,
+                    subject = target.name,
+                )
+                RequestNotifier(appContext).notifyDeviceRemoved(target.name)
             }
     }
 }

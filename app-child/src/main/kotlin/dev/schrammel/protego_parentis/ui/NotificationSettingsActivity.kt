@@ -139,7 +139,7 @@ class NotificationSettingsActivity : DementorActivity() {
     private fun openSystemSettings() {
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        runCatching { startActivity(intent) }
+        try { startActivity(intent) } catch (_: Exception) {}
     }
 
     private fun titleOf(kind: NotificationKind): Int = when (kind) {

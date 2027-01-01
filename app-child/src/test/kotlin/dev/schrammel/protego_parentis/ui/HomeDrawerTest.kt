@@ -1,12 +1,14 @@
 package dev.schrammel.protego_parentis.ui
 
-import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import androidx.activity.ComponentActivity
 import dev.schrammel.protego_parentis.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,8 +22,8 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class HomeDrawerTest {
 
-    private val activity: Activity =
-        Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity: ComponentActivity =
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
 
     private fun section(vararg rows: HomeRow) = HomeSection(
         label = null,
@@ -76,6 +78,26 @@ class HomeDrawerTest {
         assertTrue(
             "the row must carry its description: $texts",
             texts.any { it == activity.getString(R.string.home_open_week_detail) },
+        )
+    }
+
+    @Test
+    fun `system back closes an open drawer without leaving the screen`() {
+        val opened = mutableListOf<HomeDestination?>()
+        val handler = object : HomeDestinationHandler {
+            override fun open(destination: HomeDestination) { opened.add(destination) }
+        }
+        activity.showHomeDrawer(listOf(section(rulesRow)), handler)
+        assertNotNull("the drawer should be open", findDrawer())
+
+        activity.onBackPressedDispatcher.onBackPressed()
+
+        assertNull("Back should remove the drawer", findDrawer())
+        assertEquals(emptyList<HomeDestination?>(), opened)
+        assertFalse("Back should not finish the Home screen", activity.isFinishing)
+        assertFalse(
+            "the drawer's back callback should be removed once closed",
+            activity.onBackPressedDispatcher.hasEnabledCallbacks(),
         )
     }
 
@@ -148,7 +170,7 @@ class HomeDrawerTest {
     private fun findDrawer(): View? {
         val content = decor().findViewById<ViewGroup>(android.R.id.content)
         return content.getChildAt(content.childCount - 1)
-            ?.takeIf { content.childCount > 1 }
+            ?.takeIf { content.childCount > 0 }
     }
 
     /** Clicks the row carrying [title], rather than the text inside it. */

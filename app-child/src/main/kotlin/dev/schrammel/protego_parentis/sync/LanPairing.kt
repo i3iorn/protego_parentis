@@ -158,11 +158,11 @@ object LanPairing {
                 }
 
                 if (!deciding.compareAndSet(false, true)) {
-                    runCatching {
+                    try {
                         writer.write(PairingWire.deny())
                         writer.newLine()
                         writer.flush()
-                    }
+                    } catch (_: Exception) {}
                     return
                 }
 
@@ -177,7 +177,7 @@ object LanPairing {
                     // Rejected only if stop() already shut the executor down
                     // (the person backed out as they answered), in which case
                     // there is nobody left to write the reply to anyway.
-                    runCatching {
+                    try {
                         io.execute {
                             val token = SyncConfigStore(context).load().token()
                             val reply = if (allowed && token != null) {
@@ -185,13 +185,13 @@ object LanPairing {
                             } else {
                                 PairingWire.deny()
                             }
-                            runCatching {
+                            try {
                                 writer.write(reply)
                                 writer.newLine()
                                 writer.flush()
-                            }
+                            } catch (_: Exception) {}
                         }
-                    }
+                    } catch (_: Exception) {}
                 }
 
                 // Held until the decision arrives or the socket times out. Without
@@ -223,10 +223,10 @@ object LanPairing {
             if (!running.compareAndSet(true, false)) return
 
             registration?.let { listener ->
-                runCatching { nsd?.unregisterService(listener) }
+                try { nsd?.unregisterService(listener) } catch (_: Exception) {}
             }
             registration = null
-            runCatching { server?.close() }
+            try { server?.close() } catch (_: Exception) {}
             server = null
             io.shutdownNow()
             onStopped(reason)
@@ -350,7 +350,7 @@ object LanPairing {
 
         fun stop(reason: String? = null) {
             if (!running.compareAndSet(true, false)) return
-            discovery?.let { listener -> runCatching { nsd?.stopServiceDiscovery(listener) } }
+            discovery?.let { listener -> try { nsd?.stopServiceDiscovery(listener) } catch (_: Exception) {} }
             discovery = null
             io.shutdownNow()
             onStopped(reason)
