@@ -3,6 +3,7 @@ package dev.schrammel.protego_parentis.sync
 import android.content.Context
 import dev.schrammel.protego_parentis.enumOrNull
 import dev.schrammel.protego_parentis.security.RoleStore
+import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.StateOp
 import java.time.Instant
@@ -67,40 +68,42 @@ class TelemetryReplication(context: Context) {
     ): List<StateOp> {
         val origin = LocalDeviceId.current() ?: return emptyList()
 
+        // Each figure goes to `telemetry/<thisChildId>/<field>` so two managed
+        // phones never overwrite each other's registers in the shared replica,
+        // and is mirrored to the legacy flat key so a parent phone still on an
+        // older build keeps seeing telemetry during rolling upgrades (#415).
+        // Newer parents read scoped keys per selected child and only use a
+        // legacy value whose winning register was written by that same child.
         val values = buildMap<String, String?> {
-            usedMinutes?.let { put(path(USED), it.toString()) }
-            allowedMinutes?.let { put(path(ALLOWED), it.toString()) }
-            remainingMinutes?.let { put(path(REMAINING), it.toString()) }
-            bonusMinutes?.let { put(path(BONUS), it.toString()) }
-            level?.let { put(path(LEVEL), it.toString()) }
+            usedMinutes?.let { putBoth(this, origin, USED, it.toString()) }
+            allowedMinutes?.let { putBoth(this, origin, ALLOWED, it.toString()) }
+            remainingMinutes?.let { putBoth(this, origin, REMAINING, it.toString()) }
+            bonusMinutes?.let { putBoth(this, origin, BONUS, it.toString()) }
+            level?.let { putBoth(this, origin, LEVEL, it.toString()) }
             // Rounded, so a battery ticking down one percent at a time is one
             // write every five rather than five.
-            batteryPercent?.let { put(path(BATTERY), coarseBattery(it).toString()) }
-            charging?.let { put(path(CHARGING), it.toString()) }
-            place?.let { put(path(PLACE), it) }
+            batteryPercent?.let { putBoth(this, origin, BATTERY, coarseBattery(it).toString()) }
+            charging?.let { putBoth(this, origin, CHARGING, it.toString()) }
+            place?.let { putBoth(this, origin, PLACE, it) }
 
             topApps?.let { apps ->
+                val scopedRoot = "${scopedPath(origin, APPS)}${ReplicationRules.SEPARATOR}"
+                val legacyRoot = "${path(APPS)}${ReplicationRules.SEPARATOR}"
                 apps.take(MAX_APPS).forEach { app ->
-                    put("${appRoot(app.label)}/m", app.minutes.toString())
+                    val suffix = "${key(app.label)}/m"
+                    put("$scopedRoot$suffix", app.minutes.toString())
+                    put("$legacyRoot$suffix", app.minutes.toString())
                 }
-                // An app that has dropped out of the top few is cleared, or a
-                // parent's dashboard would keep showing yesterday's list padded
-                // with whatever used to be on it — this is also what makes a day
-                // roll over cleanly: an empty list here clears every app that was
-                // in yesterday's.
-                //
-                // Read via [state.entries] rather than [ReplicatedStateStore.children],
-                // which only sees one path segment past the prefix — every app
-                // register lives two past it ("apps/<label>/m"), so `children`
-                // never matched one and this clearing never actually ran.
                 val live = apps.take(MAX_APPS).map { key(it.label) }.toSet()
-                val root = "${path(APPS)}${ReplicationRules.SEPARATOR}"
                 state.entries.keys
-                    .filter { it.startsWith(root) && it.endsWith("/m") }
-                    .forEach { existing ->
-                        val label = existing.removePrefix(root).removeSuffix("/m")
-                        if (label !in live) put(existing, null)
+                    .filter { existing ->
+                        when {
+                            existing.startsWith(scopedRoot) -> existing.removePrefix(scopedRoot).removeSuffix("/m") !in live
+                            existing.startsWith(legacyRoot) -> existing.removePrefix(legacyRoot).removeSuffix("/m") !in live
+                            else -> false
+                        } && existing.endsWith("/m")
                     }
+                    .forEach { existing -> put(existing, null) }
             }
         }
         return state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
@@ -121,30 +124,36 @@ class TelemetryReplication(context: Context) {
      */
     fun reportLocate(outcome: LocateOutcome, at: Instant = Instant.now()): List<StateOp> {
         val origin = LocalDeviceId.current() ?: return emptyList()
-        return state.writeAll(
-            mapOf(
-                path(LOCATE_RESULT) to outcome.name,
-                path(LOCATE_AT) to at.epochSecond.toString(),
-            ),
-            origin,
-            RoleStore(appContext).roleOrChild.toSyncRole(),
-        )
+        val values = mutableMapOf<String, String?>()
+        putBoth(values, origin, LOCATE_RESULT, outcome.name)
+        putBoth(values, origin, LOCATE_AT, at.epochSecond.toString())
+        return state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
     }
 
     /** How the last request for a position turned out, and when. */
-    fun lastLocate(): Pair<LocateOutcome, Instant>? {
-        val outcome = state.value(path(LOCATE_RESULT))
+    fun lastLocate(childId: DeviceId? = null): Pair<LocateOutcome, Instant>? {
+        val outcome = fieldValue(childId, LOCATE_RESULT)
             ?.let { name -> enumOrNull<LocateOutcome>(name) }
             ?: return null
-        val at = state.value(path(LOCATE_AT))?.toLongOrNull() ?: return null
+        val at = fieldValue(childId, LOCATE_AT)?.toLongOrNull() ?: return null
         return outcome to Instant.ofEpochSecond(at)
     }
 
-    /** The day's biggest few apps, as last reported. */
-    fun topApps(): List<AppTime> {
-        val root = "${path(APPS)}${ReplicationRules.SEPARATOR}"
-        return state.entries
-            .filterKeys { it.startsWith(root) && it.endsWith("/m") }
+    /** The day's biggest few apps, as last reported for [childId] (legacy global view when null). */
+    fun topApps(childId: DeviceId? = null): List<AppTime> {
+        val entries = state.entries
+        val root: String
+        val filtered = if (childId != null && usesScopedPaths(childId.value)) {
+            root = "${scopedPath(childId.value, APPS)}${ReplicationRules.SEPARATOR}"
+            entries.filterKeys { it.startsWith(root) && it.endsWith("/m") }
+        } else {
+            root = "${path(APPS)}${ReplicationRules.SEPARATOR}"
+            entries.filter { (key, entry) ->
+                key.startsWith(root) && key.endsWith("/m") &&
+                    (childId == null || entry.origin == childId.value)
+            }
+        }
+        return filtered
             .mapNotNull { (key, entry) ->
                 val minutes = entry.value?.toIntOrNull() ?: return@mapNotNull null
                 val label = key.removePrefix(root).removeSuffix("/m")
@@ -153,24 +162,40 @@ class TelemetryReplication(context: Context) {
             .sortedByDescending { it.minutes }
     }
 
-    /** The last figures the managed phone reported, for a parent's dashboard. */
-    fun read(): Telemetry = Telemetry(
-        usedMinutes = number(USED),
-        allowedMinutes = number(ALLOWED),
-        remainingMinutes = number(REMAINING),
-        bonusMinutes = number(BONUS),
-        level = number(LEVEL),
-        batteryPercent = number(BATTERY),
-        charging = state.value(path(CHARGING))?.toBooleanStrictOrNull(),
-        place = state.value(path(PLACE)),
+    /** The last figures the managed phone reported, for a parent's dashboard ([childId] scopes to one child). */
+    fun read(childId: DeviceId? = null): Telemetry = Telemetry(
+        usedMinutes = number(childId, USED),
+        allowedMinutes = number(childId, ALLOWED),
+        remainingMinutes = number(childId, REMAINING),
+        bonusMinutes = number(childId, BONUS),
+        level = number(childId, LEVEL),
+        batteryPercent = number(childId, BATTERY),
+        charging = fieldValue(childId, CHARGING)?.toBooleanStrictOrNull(),
+        place = fieldValue(childId, PLACE),
     )
 
-    private fun number(field: String): Int? = state.value(path(field))?.toIntOrNull()
+    private fun number(childId: DeviceId?, field: String): Int? = fieldValue(childId, field)?.toIntOrNull()
+
+    private fun fieldValue(childId: DeviceId?, field: String): String? = when {
+        childId == null -> state.value(path(field))
+        usesScopedPaths(childId.value) -> state.value(scopedPath(childId.value, field))
+        else -> state.entries[path(field)]?.takeIf { it.origin == childId.value }?.value
+    }
+
+    private fun usesScopedPaths(owner: String): Boolean {
+        val prefix = "${ReplicationRules.TELEMETRY}${ReplicationRules.SEPARATOR}$owner${ReplicationRules.SEPARATOR}"
+        return state.entries.keys.any { it.startsWith(prefix) }
+    }
+
+    private fun putBoth(values: MutableMap<String, String?>, owner: String, field: String, value: String) {
+        values[path(field)] = value
+        values[scopedPath(owner, field)] = value
+    }
 
     private fun path(field: String) = "${ReplicationRules.TELEMETRY}${ReplicationRules.SEPARATOR}$field"
 
-    private fun appRoot(label: String) =
-        "${path(APPS)}${ReplicationRules.SEPARATOR}${key(label)}"
+    private fun scopedPath(owner: String, field: String) =
+        "${ReplicationRules.TELEMETRY}${ReplicationRules.SEPARATOR}$owner${ReplicationRules.SEPARATOR}$field"
 
     /**
      * An app label is chosen by the app, so it can contain anything — including

@@ -4,8 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import dev.schrammel.protego_parentis.instantOrNull
 import dev.schrammel.protego_parentis.putInstant
-import org.json.JSONArray
-import org.json.JSONObject
+import dev.schrammel.protego_parentis.sync.core.DeviceId
 import java.time.Instant
 
 /** One app and how long it was used, as the parent's phone hears it. */
@@ -74,25 +73,39 @@ class DailySummaryStore(context: Context) {
      * which is exactly what this is.
      */
     val latest: DailySummary?
-        get() {
-            val reported = telemetry.read()
-            if (!reported.hasReported) return null
-            return DailySummary(
-                receivedAt = lastHeardAt() ?: Instant.now(),
-                usedMinutes = reported.usedMinutes ?: 0,
-                allowedMinutes = reported.allowedMinutes ?: 0,
-                bonusMinutes = reported.bonusMinutes ?: 0,
-                remainingMinutes = reported.remainingMinutes ?: 0,
-                level = reported.level ?: 0,
-                topApps = telemetry.topApps(),
-            )
-        }
+        get() = latestFor(null)
 
-    private fun lastHeardAt(): Instant? = prefs.instantOrNull(KEY_AT)
+    /** Today's summary for [childId] (or the unscoped legacy view when [childId] is null). */
+    fun latestFor(childId: DeviceId?): DailySummary? {
+        val reported = telemetry.read(childId)
+        if (!reported.hasReported) return null
+        return DailySummary(
+            receivedAt = lastHeardAt(childId) ?: Instant.now(),
+            usedMinutes = reported.usedMinutes ?: 0,
+            allowedMinutes = reported.allowedMinutes ?: 0,
+            bonusMinutes = reported.bonusMinutes ?: 0,
+            remainingMinutes = reported.remainingMinutes ?: 0,
+            level = reported.level ?: 0,
+            topApps = telemetry.topApps(childId),
+        )
+    }
+
+    private fun lastHeardAt(childId: DeviceId?): Instant? =
+        (if (childId != null) prefs.instantOrNull(KEY_AT_PREFIX + childId.value) else null)
+            ?: prefs.instantOrNull(KEY_AT)
 
     /** Notes that fresh telemetry landed, for the "as of" line on the dashboard. */
     fun markHeard(at: Instant = Instant.now()) {
         prefs.edit { putInstant(KEY_AT, at) }
+    }
+
+    /** Notes which managed children's telemetry just arrived, so one child's "as of" is its own (#415). */
+    fun markHeardForChildren(childIds: Collection<String>, at: Instant = Instant.now()) {
+        if (childIds.isEmpty()) return
+        prefs.edit {
+            putInstant(KEY_AT, at)
+            childIds.forEach { putInstant(KEY_AT_PREFIX + it, at) }
+        }
     }
 
     /** Forgets what this phone was told, when it leaves the family. */
@@ -107,6 +120,7 @@ class DailySummaryStore(context: Context) {
         const val FILE_NAME = "daily_summary"
 
         const val KEY_AT = "at"
+        const val KEY_AT_PREFIX = "at:"
         const val KEY_USED = "used"
         const val KEY_ALLOWED = "allowed"
         const val KEY_BONUS = "bonus"

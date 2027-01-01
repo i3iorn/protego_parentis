@@ -242,7 +242,7 @@ internal class ReplicaMaintainer(
         // that moment. Recorded here rather than derived from the ops, which
         // carry a logical clock and no wall-clock time at all.
         if (ReplicationRules.TELEMETRY in sections && roles.roleOrChild == DeviceRole.PARENT) {
-            telemetry.markSummaryHeard()
+            telemetry.markSummaryHeard(applied)
         }
     }
 

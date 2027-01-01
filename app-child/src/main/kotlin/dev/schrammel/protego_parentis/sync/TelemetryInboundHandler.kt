@@ -35,6 +35,7 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.MAX_SUMMARY_APPS
 import dev.schrammel.protego_parentis.sync.SyncWireFields.MAX_SUMMARY_DOMAINS
 import dev.schrammel.protego_parentis.sync.SyncWireFields.MAX_WIRE_TEXT
 import dev.schrammel.protego_parentis.sync.core.DeviceId
+import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 
 /**
@@ -225,8 +226,16 @@ internal class TelemetryInboundHandler(
      * logical clock and no wall-clock time at all. Called from
      * [ReplicaMaintainer]'s `onStateChanged` whenever a telemetry op just arrived.
      */
-    fun markSummaryHeard() {
-        summaries.markHeard()
+    fun markSummaryHeard(applied: List<dev.schrammel.protego_parentis.sync.core.StateOp> = emptyList()) {
+        val origins = applied
+            .filter { it.path.startsWith("${ReplicationRules.TELEMETRY}${ReplicationRules.SEPARATOR}") }
+            .map { it.origin }
+            .distinct()
+        if (origins.isEmpty()) {
+            summaries.markHeard()
+        } else {
+            summaries.markHeardForChildren(origins)
+        }
     }
 
     private fun parseDomain(raw: String): Pair<String, Int>? {

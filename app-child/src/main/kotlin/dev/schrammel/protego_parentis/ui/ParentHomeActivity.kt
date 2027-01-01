@@ -209,8 +209,8 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
 
         // P2: a per-child selector, and only when the roster actually holds
         // more than one managed phone — the single-child family never sees a
-        // hint that a second could exist (#43). The selection decides which
-        // child the Rules rows below are about.
+        // hint that a second could exist (#43). The selection scopes Today
+        // below and decides which child's Rules the menu rows open (#415).
         val children = RosterStore(this).children()
         if (children.none { it.id == selectedChildId }) {
             selectedChildId = children.firstOrNull()?.id
@@ -416,9 +416,14 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
      * promise, so this screen shows no more and no less.
      */
     private fun todayCard(): LinearLayout {
-        val today = summaries.latest
+        val selectedId = selectedChildId
+        val childName = selectedId?.let { id ->
+            RosterStore(this).children().firstOrNull { it.id == id }?.name
+        }
+        val today = summaries.latestFor(selectedId)
         if (today == null) {
             return card {
+                if (childName != null) addView(captionText(childName))
                 addView(
                     TextView(context).apply {
                         setText(R.string.parent_today_none)
@@ -440,6 +445,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         }
 
         return budgetSummaryCard(headlineFor(today), level, progress).apply {
+            if (childName != null) addView(captionText(childName))
             addView(
                 statRow(
                     getString(R.string.parent_today_used),
@@ -533,7 +539,7 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
      * session.
      */
     private fun isCheckInStale(): Boolean {
-        val heardAt = summaries.latest?.receivedAt ?: return false
+        val heardAt = summaries.latestFor(selectedChildId)?.receivedAt ?: return false
         return java.time.Duration.between(heardAt, Instant.now()) > STALE_CHECKIN_THRESHOLD
     }
 

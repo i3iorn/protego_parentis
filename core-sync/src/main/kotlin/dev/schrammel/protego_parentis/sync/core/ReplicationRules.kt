@@ -21,6 +21,10 @@ package dev.schrammel.protego_parentis.sync.core
  * Nothing is trusted because it arrived — only because of who signed it and
  * where it is trying to write.
  */
+private val LEGACY_TELEMETRY_ROOTS = setOf(
+    "used", "allowed", "remaining", "bonus", "level", "battery", "charging", "place", "apps", "locate",
+)
+
 object ReplicationRules {
 
     /** Rules the family enforces on the managed phone. */
@@ -110,7 +114,12 @@ object ReplicationRules {
             // Only the managed phone can observe the managed phone. A parent
             // phone writing here could invent a quiet afternoon that never
             // happened, and the child would have no way to contradict it.
-            TELEMETRY -> role == SyncRole.CHILD
+            // Within telemetry, scoped `telemetry/<childId>/…` writes are
+            // confined to the child's own id when writerId is known, so two
+            // children can never overwrite each other's figures (#415).
+            // Legacy flat paths (`telemetry/used`, `telemetry/apps/…`,
+            // `telemetry/locate/…`) remain writable by CHILD for older builds.
+            TELEMETRY -> role == SyncRole.CHILD && mayWriteTelemetryPath(path, writerId)
 
             // Both ends of a negotiation: the child raises, a parent answers.
             // Which *fields* each may write is narrower still — see
@@ -173,6 +182,23 @@ object ReplicationRules {
      * copy is deliberately the weaker of them.
      */
     fun isAppendOnly(path: String): Boolean = path.substringBefore(SEPARATOR) == AUDIT
+
+    private fun mayWriteTelemetryPath(path: String, writerId: DeviceId?): Boolean {
+        val rest = path.substringAfter("$TELEMETRY/", missingDelimiterValue = "").trim()
+        if (rest.isEmpty()) return false
+        val first = rest.substringBefore(SEPARATOR)
+        val sub = rest.substringAfter(SEPARATOR, missingDelimiterValue = "")
+        if (writerId != null && first == writerId.value) {
+            return sub.isNotBlank()
+        }
+        // A multi-segment path whose first segment is not one of the legacy
+        // section roots ("apps", "locate") is a per-child subtree: only its
+        // owner may write it.
+        if (writerId != null && sub.isNotEmpty() && first !in LEGACY_TELEMETRY_ROOTS) {
+            return false
+        }
+        return true
+    }
 
     /**
      * Whether a device of [role], identified as [writerId], may write this op
@@ -315,7 +341,9 @@ object ReplicationRules {
     fun capacityOf(path: String): Int = when (path.substringBefore(SEPARATOR)) {
         POLICY -> 20_000
         ROSTER -> 2_000
-        TELEMETRY -> 500
+        // Per-child telemetry subtrees share the section, plus legacy mirrors
+        // while older builds still write flat keys (#415).
+        TELEMETRY -> 10_000
         REQUESTS, CHAT -> 20_000
         AUDIT -> 50_000
         else -> 0
