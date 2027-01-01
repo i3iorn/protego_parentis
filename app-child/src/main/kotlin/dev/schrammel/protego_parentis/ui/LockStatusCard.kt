@@ -30,14 +30,17 @@ import kotlin.time.Duration.Companion.minutes
  *
  * 1. **Emergency active** — a parent's answer beats every rule, and the
  *    countdown the card would otherwise show would be a lie about who decides.
- * 2. **Device budget exhausted** — "time's up for today", with the day-boundary
- *    reset (`Enforcement.nextChangeAt`) as the countdown.
+ * 2. **Device budget exhausted** — "time's up for today", with the budget's
+ *    actual day-boundary reset (`PolicyClock.dayEnd`, carried on
+ *    `Reason.DeviceBudgetExhausted.liftsAt`) as the countdown. Never the
+ *    engine's generic `nextChangeAt`, which also includes window *starts* and
+ *    grant expiries that do not replenish the day's budget (#413).
  * 3. **A contextual rule is applying** — the rule's name + when it lifts
- *    (`Reason.ContextRuleActive.liftsAt`); when several rules apply at once,
- *    the one lifting soonest is the headline, because that is the answer the
- *    reader is standing inside — and a rule whose condition cannot say when it
- *    ends (Wi-Fi, place) keeps the countdown out rather than showing a wrong
- *    one, losing the headline only to a rule that can actually name its end.
+ *    (`Reason.ContextRuleActive.liftsAt`). When several rules apply, the
+ *    countdown promises when the phone actually opens again: the last lifting
+ *    of the binding rules, and no promised clock time if an indefinite reason
+ *    holds it — matching `PolicyEngine.mostRestrictive` rather than naming a
+ *    rule whose end still leaves another block standing.
  * 4. **Bedtime window active** — same shape as any other rule; the window's
  *    own end is its countdown.
  * 5. **Nothing restricted** — the card does not render at all. A status card
@@ -67,15 +70,14 @@ internal fun Activity.lockStatusCard(snapshot: EnforcementSnapshot): View? {
 
         enforcement.deviceBudget.isExhausted -> {
             headline = getString(R.string.lock_status_budget)
-            subline = enforcement.nextChangeAt?.let { countdown(it) }
-                ?: getString(R.string.lock_status_rule_until_parent)
+            subline = countdown(budgetResetAt(snapshot))
         }
 
         else -> {
-            val rule = enforcement.suspend.values
+            val rules = enforcement.suspend.values
                 .filterIsInstance<Reason.ContextRuleActive>()
-                .sortedWith(compareBy(nullsLast<Instant>()) { it.liftsAt })
-                .firstOrNull()
+                .distinctBy { it.ruleId }
+            val rule = rules.maxWithOrNull(compareBy(nullsLast<Instant>()) { it.liftsAt })
                 ?: return null
             headline = getString(R.string.lock_status_rule, rule.ruleName)
             subline = rule.liftsAt?.let { countdown(it) }
@@ -128,6 +130,21 @@ internal fun Activity.lockStatusCard(snapshot: EnforcementSnapshot): View? {
             )
         }
     }
+}
+
+/** The instant the exhausted device budget actually resets (#413). */
+internal fun budgetResetAt(snapshot: EnforcementSnapshot): Instant {
+    snapshot.enforcement.suspend.values
+        .filterIsInstance<Reason.DeviceBudgetExhausted>()
+        .firstOrNull()
+        ?.let { return it.liftsAt }
+    val policy = snapshot.policy
+    val day = dev.schrammel.protego_parentis.policy.PolicyClock.policyDay(
+        snapshot.evaluatedAt,
+        policy.timeZone,
+        policy.dayBoundaryHour,
+    )
+    return dev.schrammel.protego_parentis.policy.PolicyClock.dayEnd(day, policy.timeZone, policy.dayBoundaryHour)
 }
 
 /**

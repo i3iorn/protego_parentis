@@ -116,9 +116,10 @@ class LockStatusCardTest {
     }
 
     @Test
-    fun severalApplyingRulesNameTheTightest() {
-        // Priority 3: when two rules apply at once, the one lifting soonest is
-        // the headline — that is the answer the reader is standing inside.
+    fun severalApplyingRulesNameTheLastOneToLift() {
+        // #413: the card promises when the phone opens again, so naming a rule
+        // that lifts in 30m when another holds for 5h promises a release that
+        // will not happen. It names the rule holding last and its real end.
         val soon = ZonedDateTime.now(zone).plusMinutes(30).toInstant()
         val later = ZonedDateTime.now(zone).plusHours(5).toInstant()
         val snapshot = snapshot(
@@ -129,16 +130,18 @@ class LockStatusCardTest {
         )
         val card = activity.lockStatusCard(snapshot)
         assertEquals(
-            activity.getString(R.string.lock_status_rule, "School hours"),
+            activity.getString(R.string.lock_status_rule, "Home wifi"),
             headlineOf(card!!),
         )
+        assertTrue(texts(card).any { it.contains(formatTime(later)) })
+        assertFalse(texts(card).any { it.contains(formatTime(soon)) })
     }
 
     @Test
-    fun aRuleWithoutAnEndYieldsToARuleThatCanNameOne() {
-        // A Wi-Fi rule cannot say when it ends; a windowed rule can. Naming the
-        // windowed one gives the reader a countdown the Wi-Fi rule would have
-        // swallowed — the opposite of keeping the countdown out.
+    fun anIndefiniteRuleBeatsATimedOneSoNoFalseCountdownIsShown() {
+        // An indefinite rule (liftsAt = null, e.g. a manual/Wi-Fi block) beats
+        // any timed window in PolicyEngine.mostRestrictive — the card must not
+        // promise an opening at the window's end while that block stays (#413).
         val soon = ZonedDateTime.now(zone).plusMinutes(30).toInstant()
         val snapshot = snapshot(
             suspend = mapOf(
@@ -148,9 +151,36 @@ class LockStatusCardTest {
         )
         val card = activity.lockStatusCard(snapshot)
         assertEquals(
-            activity.getString(R.string.lock_status_rule, "School hours"),
+            activity.getString(R.string.lock_status_rule, "Home wifi"),
             headlineOf(card!!),
         )
+        assertTrue(texts(card).any { it.contains(activity.getString(R.string.lock_status_rule_until_parent)) })
+    }
+
+    @Test
+    fun exhaustedBudgetShowsItsDayBoundaryResetAndNeverGenericNextChangeAt() {
+        // The exact bug on the child's phone (#413): nextChangeAt pointed at a
+        // 22:00 window start edge 41m away, while the budget only resets at the
+        // 04:00 (or configured) day boundary. The card must show dayEnd.
+        val fixedNow = ZonedDateTime.of(2026, 1, 10, 21, 18, 0, 0, java.time.ZoneOffset.UTC).toInstant()
+        val zoneUtc = ZoneId.of("UTC")
+        val day = dev.schrammel.protego_parentis.policy.PolicyClock.policyDay(fixedNow, zoneUtc, 4)
+        val dayEnd = dev.schrammel.protego_parentis.policy.PolicyClock.dayEnd(day, zoneUtc, 4)
+        val edge22 = ZonedDateTime.of(2026, 1, 10, 22, 0, 0, 0, java.time.ZoneOffset.UTC).toInstant()
+
+        val snapshot = snapshot(
+            deviceBudget = exhaustedBudget(),
+            suspend = mapOf(
+                PackageName("com.game") to Reason.DeviceBudgetExhausted(dayEnd),
+            ),
+            policyOverride = Policy(version = 1, childId = ChildId("c1"), timeZone = zoneUtc, dayBoundaryHour = 4),
+            evaluatedAt = fixedNow,
+            nextChangeAtOverride = edge22,
+        )
+        val card = activity.lockStatusCard(snapshot)!!
+        val body = texts(card)
+        assertTrue("expected real dayEnd clock time ${formatTime(dayEnd)} in $body", body.any { it.contains(formatTime(dayEnd)) })
+        assertFalse("must not show 22:00 window-start edge as reopen time: $body", body.any { it.contains("22:00") })
     }
 
     @Test
@@ -238,8 +268,11 @@ class LockStatusCardTest {
             level = BudgetLevel.NORMAL,
         ),
         emergency: Boolean = false,
+        policyOverride: Policy = Policy(version = 1, childId = ChildId("c1"), timeZone = zone),
+        evaluatedAt: Instant = Instant.now(),
+        nextChangeAtOverride: Instant? = null,
     ) = EnforcementSnapshot(
-        policy = Policy(version = 1, childId = ChildId("c1"), timeZone = zone),
+        policy = policyOverride,
         usage = CollectedUsage(UsageSnapshot.empty(LocalDate.now(zone)), foregroundPackage = null),
         enforcement = Enforcement(
             policyVersion = 1,
@@ -250,10 +283,10 @@ class LockStatusCardTest {
             appBudgets = emptyMap(),
             categoryBudgets = emptyMap(),
             emergency = emergency,
-            nextChangeAt = ZonedDateTime.now(zone).plusHours(8).toInstant(),
+            nextChangeAt = nextChangeAtOverride ?: ZonedDateTime.now(zone).plusHours(8).toInstant(),
         ),
         reconcile = null,
-        evaluatedAt = Instant.now(),
+        evaluatedAt = evaluatedAt,
     )
 
     private fun headlineOf(view: View): String = findFirstText(view)

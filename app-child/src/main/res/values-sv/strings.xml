@@ -45,7 +45,7 @@
     <string name="warn_title">Skärmtid</string>
     <string name="warn_notice">%1$s kvar i dag. Dags att börja avsluta.</string>
     <string name="warn_grace">Bara %1$s kvar. Be om mer tid om du behöver.</string>
-    <string name="warn_exhausted">Dagens skärmtid är slut. Den nollställs klockan 04.</string>
+    <string name="warn_exhausted">Dagens skärmtid är slut. Den nollställs klockan %1$s.</string>
 
     <!-- Information vid installation. -->
     <string name="compliance_title">Kom igång med Dementor Watch</string>

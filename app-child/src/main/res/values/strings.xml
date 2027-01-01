@@ -41,7 +41,7 @@
     <string name="warn_title">Screen time</string>
     <string name="warn_notice">%1$s left today. Time to start wrapping up.</string>
     <string name="warn_grace">Only %1$s left. Ask for more time if you need it.</string>
-    <string name="warn_exhausted">Today\'s screen time is used up. It resets at 4am.</string>
+    <string name="warn_exhausted">Today\'s screen time is used up. It resets at %1$s.</string>
 
     <!-- Compliance / disclosure. -->
     <string name="compliance_title">Set up Dementor Watch</string>
