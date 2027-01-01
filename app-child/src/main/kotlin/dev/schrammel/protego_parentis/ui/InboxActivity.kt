@@ -72,10 +72,19 @@ class InboxActivity : ParentGatedActivity() {
         val request = pendingRecovery
         pendingRecovery = null
         if (result.resultCode != Activity.RESULT_OK || request == null) return@registerForActivityResult
+        if (result.data?.getStringExtra(PinActivity.EXTRA_VERIFIED_BY) != PinActivity.METHOD_PIN) {
+            // A biometric, recovery-code or untagged RESULT_OK never approves (#442).
+            return@registerForActivityResult
+        }
+        // Rotation or a delayed result must not approve a nonce that was since
+        // replaced, withdrawn or already used (#442).
+        val stillCurrent = pinRecovery.incomingRequest(request.childDevice)
+            ?.takeIf { it.nonce == request.nonce }
+            ?: return@registerForActivityResult
         // The approving parent's own PIN just verified on this phone — that
         // re-entry is the human factor behind the approval being published
         // now (docs/PIN-RECOVERY.md).
-        pinRecovery.approve(request) { nonce, target ->
+        pinRecovery.approve(stillCurrent) { nonce, target ->
             sync.publishPinRecoveryApproval(nonce, target)
         }
         decisionBanner = Banner(
@@ -91,12 +100,36 @@ class InboxActivity : ParentGatedActivity() {
         if (isParentPhone) {
             inbox = InboxStore(this)
             pinRecovery = PinRecoveryHandler(this)
+            pendingRecovery = savedInstanceState?.let(::incomingRecoveryFromBundle)
         } else {
             // So a second parent phone sees that this one has already answered.
             coordinator = RequestCoordinator(this, onDecided = sync::publishDecision)
         }
         column = contentColumn()
         showColumn(column)
+    }
+
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingRecovery?.let {
+            outState.putString(KEY_PENDING_NONCE, it.nonce)
+            outState.putString(KEY_PENDING_CHILD, it.childDevice)
+            outState.putString(KEY_PENDING_NAME, it.childName)
+            outState.putLong(KEY_PENDING_RECEIVED, it.receivedAt.toEpochMilli())
+        }
+    }
+
+    private fun incomingRecoveryFromBundle(state: android.os.Bundle): PinRecoveryStore.IncomingRequest? {
+        val nonce = state.getString(KEY_PENDING_NONCE) ?: return null
+        val child = state.getString(KEY_PENDING_CHILD) ?: return null
+        val name = state.getString(KEY_PENDING_NAME) ?: return null
+        if (!state.containsKey(KEY_PENDING_RECEIVED)) return null
+        return PinRecoveryStore.IncomingRequest(
+            nonce = nonce,
+            childDevice = child,
+            childName = name,
+            receivedAt = java.time.Instant.ofEpochMilli(state.getLong(KEY_PENDING_RECEIVED)),
+        )
     }
 
     override fun onGatedContentVisible() {
@@ -356,7 +389,7 @@ class InboxActivity : ParentGatedActivity() {
                     setText(R.string.inbox_recovery_approve)
                     setOnClickListener {
                         pendingRecovery = request
-                        pinVerified.launch(PinActivity.intent(this@InboxActivity))
+                        pinVerified.launch(PinActivity.intent(this@InboxActivity, verifyOnly = true))
                     }
                 },
             )
@@ -373,6 +406,10 @@ class InboxActivity : ParentGatedActivity() {
 
         /** When no name was announced, this much of the device id stands in. */
         private const val DEVICE_ID_FALLBACK_LENGTH = 8
+        private const val KEY_PENDING_NONCE = "pendingPinRecoveryNonce"
+        private const val KEY_PENDING_CHILD = "pendingPinRecoveryChild"
+        private const val KEY_PENDING_NAME = "pendingPinRecoveryName"
+        private const val KEY_PENDING_RECEIVED = "pendingPinRecoveryReceived"
 
         fun intent(context: Context) = Intent(context, InboxActivity::class.java)
     }
