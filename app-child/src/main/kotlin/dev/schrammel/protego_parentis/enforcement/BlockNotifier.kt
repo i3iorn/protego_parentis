@@ -9,7 +9,6 @@ import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.format.formatDuration
 import dev.schrammel.protego_parentis.model.Reason
-import dev.schrammel.protego_parentis.ui.budgetResetAt
 import java.time.Duration
 import java.time.Instant
 import kotlin.time.toKotlinDuration
@@ -175,4 +174,19 @@ class BlockNotifier(context: Context) {
         const val KEY_SIGNATURE = "signature"
         const val CHANNEL_ID = "warnings"
     }
+}
+
+/** The instant the exhausted device budget actually resets — its day boundary, never generic nextChangeAt (#413). */
+internal fun budgetResetAt(snapshot: EnforcementSnapshot): Instant {
+    snapshot.enforcement.suspend.values
+        .filterIsInstance<Reason.DeviceBudgetExhausted>()
+        .firstOrNull()
+        ?.let { return it.liftsAt }
+    val policy = snapshot.policy
+    val day = dev.schrammel.protego_parentis.policy.PolicyClock.policyDay(
+        snapshot.evaluatedAt,
+        policy.timeZone,
+        policy.dayBoundaryHour,
+    )
+    return dev.schrammel.protego_parentis.policy.PolicyClock.dayEnd(day, policy.timeZone, policy.dayBoundaryHour)
 }

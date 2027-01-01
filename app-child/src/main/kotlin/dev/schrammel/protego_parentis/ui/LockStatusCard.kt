@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.enforcement.EnforcementSnapshot
+import dev.schrammel.protego_parentis.enforcement.budgetResetAt
 import dev.schrammel.protego_parentis.format.formatDuration
 import dev.schrammel.protego_parentis.model.Reason
 import java.time.Duration
@@ -130,21 +131,6 @@ internal fun Activity.lockStatusCard(snapshot: EnforcementSnapshot): View? {
             )
         }
     }
-}
-
-/** The instant the exhausted device budget actually resets (#413). */
-internal fun budgetResetAt(snapshot: EnforcementSnapshot): Instant {
-    snapshot.enforcement.suspend.values
-        .filterIsInstance<Reason.DeviceBudgetExhausted>()
-        .firstOrNull()
-        ?.let { return it.liftsAt }
-    val policy = snapshot.policy
-    val day = dev.schrammel.protego_parentis.policy.PolicyClock.policyDay(
-        snapshot.evaluatedAt,
-        policy.timeZone,
-        policy.dayBoundaryHour,
-    )
-    return dev.schrammel.protego_parentis.policy.PolicyClock.dayEnd(day, policy.timeZone, policy.dayBoundaryHour)
 }
 
 /**
