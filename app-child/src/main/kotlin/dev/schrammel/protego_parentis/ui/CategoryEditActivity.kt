@@ -83,6 +83,7 @@ class CategoryEditActivity : ParentGatedActivity() {
     private val pickApps = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (result.resultCode != android.app.Activity.RESULT_OK) return@registerForActivityResult
         packages = LinkedHashSet(AppPickerActivity.resultFrom(result.data))
         refreshAppsSummary()
     }

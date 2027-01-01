@@ -128,16 +128,26 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     private val pickApps = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (result.resultCode != android.app.Activity.RESULT_OK) {
+            pickingForWizard = false
+            return@registerForActivityResult
+        }
+        if (!canEdit) {
+            pickingForWizard = false
+            return@registerForActivityResult
+        }
         val picked = AppPickerActivity.resultFrom(result.data)
         if (pickingForWizard) {
             pickingForWizard = false
             val current = wizard ?: return@registerForActivityResult
+            if (picked.isEmpty()) {
+                // Empty exceptions (or empty apps) would mean "everything" or
+                // an empty target; ask for an explicit choice instead (#435).
+                toast(R.string.context_pick_at_least_one)
+                return@registerForActivityResult
+            }
             val chosen = if (pickingExcept) {
                 RuleTarget.EverythingExcept(picked.map(::PackageName).toSet())
-            } else if (picked.isEmpty()) {
-                // Nothing picked leaves the question unanswered rather than
-                // silently meaning "everything".
-                return@registerForActivityResult
             } else {
                 mergedTarget(picked.map(::PackageName).toSet(), emptySet())
             }
@@ -147,14 +157,15 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         }
         val index = pickingForAction
         val current = actions.getOrNull(index) ?: return@registerForActivityResult
-        if (pickingExcept) {
-            actions[index] = current.copy(target = RuleTarget.EverythingExcept(picked.map(::PackageName).toSet()))
-        } else if (picked.isNotEmpty()) {
-            actions[index] = current.copy(
-                target = mergedTarget(picked.map(::PackageName).toSet(), current.target.targetCategories()),
-            )
+        if (picked.isEmpty()) {
+            toast(R.string.context_pick_at_least_one)
+            return@registerForActivityResult
         }
-        render()
+        if (pickingExcept) {
+            setTarget(index, RuleTarget.EverythingExcept(picked.map(::PackageName).toSet()))
+        } else {
+            setTarget(index, mergedTarget(picked.map(::PackageName).toSet(), current.target.targetCategories()))
+        }
     }
 
     private val describer by lazy {
@@ -574,18 +585,27 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             return
         }
         val chosen = mutableSetOf<CategoryId>()
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.context_choose_categories)
             .setMultiChoiceItems(categories.map { it.name }.toTypedArray(), BooleanArray(categories.size)) { _, position, isChecked ->
                 val id = CategoryId(categories[position].id)
                 if (isChecked) chosen += id else chosen -= id
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                wizard = current.chooseTarget(RuleTarget.Categories(chosen)).next()
-                render()
-            }
+            .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                if (chosen.isEmpty()) {
+                    toast(R.string.context_pick_at_least_one)
+                } else {
+                    wizard = current.chooseTarget(RuleTarget.Categories(chosen)).next()
+                    render()
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun renderWizardReview(current: RuleWizard) {
@@ -1263,7 +1283,7 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         val checked = categories.map { it.id in selected }.toBooleanArray()
         val chosen = selected.toMutableSet()
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.context_choose_categories)
             .setMultiChoiceItems(
                 categories.map { it.name }.toTypedArray(),
@@ -1272,11 +1292,20 @@ class ContextRuleEditActivity : RuleScopedActivity() {
                 val id = categories[position].id
                 if (isChecked) chosen += id else chosen -= id
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                setTarget(index, mergedTarget(current.targetApps(), chosen.map(::CategoryId).toSet()))
-            }
+            .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                if (!isValidCategoryTargetPick(chosen, current)) {
+                    toast(R.string.context_pick_at_least_one)
+                } else {
+                    setTarget(index, mergedTarget(current.targetApps(), chosen.map(::CategoryId).toSet()))
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     /**
@@ -1538,4 +1567,14 @@ class ContextRuleEditActivity : RuleScopedActivity() {
                 childId,
             )
     }
+}
+
+/** Pure guard for #435: empty category picks may not turn a non-Everything target into Everything. */
+internal fun isValidCategoryTargetPick(chosenCategories: Collection<String>, currentTarget: RuleTarget): Boolean {
+    val hasApps = when (currentTarget) {
+        is RuleTarget.Apps -> currentTarget.packages.isNotEmpty()
+        is RuleTarget.Mixed -> currentTarget.packages.isNotEmpty()
+        else -> false
+    }
+    return chosenCategories.isNotEmpty() || hasApps || currentTarget == RuleTarget.Everything
 }
