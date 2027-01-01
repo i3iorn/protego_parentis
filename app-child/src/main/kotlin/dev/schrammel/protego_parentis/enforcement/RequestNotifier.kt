@@ -527,6 +527,9 @@ class RequestNotifier(context: Context) {
                 .setAutoCancel(!ongoing)
                 .setOngoing(ongoing)
                 .setContentIntent(destination)
+                .apply {
+                    if (channel == CHANNEL_SOS) setCategory(NotificationCompat.CATEGORY_ALARM)
+                }
                 .apply { lockScreenVisibility(channel, kind) }
                 .build(),
         )

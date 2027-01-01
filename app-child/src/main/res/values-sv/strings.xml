@@ -1289,6 +1289,13 @@
     <string name="notify_system_header">Androids egna inställningar</string>
     <string name="notify_system_hint">Android kan tysta hela kategorier, och appen kan inte gå förbi det. Är något på här men ändå tyst, titta där.</string>
     <string name="notify_system_open">Öppna Androids aviseringsinställningar</string>
+    <string name="parent_notif_permission_off_body">Den här telefonen blockerar aviseringar från appen, så tidsförfrågningar och nödlarm kan inte nå dig. Tillåt aviseringar nedan.</string>
+    <string name="notify_permission_allow">Tillåt aviseringar</string>
+    <string name="notify_dnd_access_title">Bryt igenom Stör ej</string>
+    <string name="notify_dnd_access_granted">Tillåtet — nödlarm kan höras i Stör ej-läge. Tryck för att granska i Android-inställningarna.</string>
+    <string name="notify_dnd_access_missing">Inte tillåtet — Stör ej kan tysta nödlarm. Tryck för att tillåta.</string>
+    <string name="notify_dnd_open_access">Tillåt att bryta Stör ej</string>
+    <string name="notify_dnd_missing_sos">Stör ej kan tysta dessa aviseringar på den här telefonen eftersom åtkomst till Stör ej inte är beviljad.</string>
 
     <string name="notify_time_warning">Tiden tar slut</string>
     <string name="notify_time_warning_detail">Tio minuter kvar, och sedan fem.</string>

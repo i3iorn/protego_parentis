@@ -47,6 +47,19 @@ class NotificationSettingsActivity : DementorActivity() {
         column.addView(screenTitle(getString(R.string.notify_title)))
         column.addView(bodyText(getString(R.string.notify_intro)))
 
+        if (!notificationsGranted(this)) {
+            column.addView(
+                infoBanner(getString(R.string.parent_notif_permission_off_body), ok = false).apply {
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_system_open)
+                            setOnClickListener { openSystemSettings() }
+                        },
+                    )
+                },
+            )
+        }
+
         val onChild = RoleStore(this).roleOrChild == DeviceRole.CHILD
         val mine = NotificationKind.entries.filter { belongsHere(it, onChild) }
 
@@ -61,6 +74,14 @@ class NotificationSettingsActivity : DementorActivity() {
 
         column.addView(sectionHeader(getString(R.string.notify_system_header)))
         column.addView(captionText(getString(R.string.notify_system_hint)))
+        val dndRow = fixedSettingRow(
+            R.string.notify_dnd_access_title,
+            if (canBypassDnd(this)) R.string.notify_dnd_access_granted else R.string.notify_dnd_access_missing,
+        ).apply {
+            isClickable = true
+            setOnClickListener { openNotificationPolicyAccessSettings(this@NotificationSettingsActivity) }
+        }
+        column.addView(group(listOf(dndRow)))
         column.addView(
             actionButton().apply {
                 setText(R.string.notify_system_open)
@@ -127,7 +148,14 @@ class NotificationSettingsActivity : DementorActivity() {
         }
 
     private fun fixedRow(kind: NotificationKind): LinearLayout =
-        fixedSettingRow(titleOf(kind), reasonOf(kind))
+        fixedSettingRow(
+            titleOf(kind),
+            if (kind == NotificationKind.EMERGENCY && !canBypassDnd(this)) {
+                R.string.notify_dnd_missing_sos
+            } else {
+                reasonOf(kind)
+            },
+        )
 
     /**
      * Android's own controls, which can silence a whole channel.

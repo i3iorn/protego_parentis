@@ -63,6 +63,14 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
     /** Null until this phone has successfully reached the topic in this session. */
     private var lastCheckedAt: Instant? = null
 
+    private var askedNotificationsOnCreate = false
+
+    private val requestNotifications = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {
+        render()
+    }
+
     /**
      * Which managed child's rules the dashboard's rows are about, when the
      * roster holds more than one. Single-child families never see the selector
@@ -88,6 +96,19 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
         column = contentColumn()
         refresh = showRefreshableColumn(column)
         refresh.setOnRefreshListener { pollQuietly() }
+
+        // A parent phone never asked for POST_NOTIFICATIONS anywhere, which
+        // silently dropped requests and SOS on Android 13+ (#414). Ask once on
+        // entry; if denied (or denied earlier), render() keeps a persistent
+        // banner with direct routes to both the permission prompt and settings.
+        if (!askedNotificationsOnCreate && !notificationsGranted(this)) {
+            askedNotificationsOnCreate = true
+            window.decorView.post {
+                if (!isFinishing && !notificationsGranted(this)) {
+                    requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
 
     override fun onParentPhoneResumed() {
@@ -151,6 +172,40 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
                 )
             },
         )
+
+        if (!notificationsGranted(this)) {
+            column.addView(
+                infoBanner(getString(R.string.parent_notif_permission_off_body), ok = false).apply {
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_permission_allow)
+                            setOnClickListener {
+                                requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
+                    )
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_system_open)
+                            setOnClickListener { openAppNotificationSettings(this@ParentHomeActivity) }
+                        },
+                    )
+                },
+            )
+        } else if (!canBypassDnd(this)) {
+            column.addView(
+                infoBanner(getString(R.string.notify_dnd_access_missing), ok = false).apply {
+                    addView(
+                        actionButton().apply {
+                            setText(R.string.notify_dnd_open_access)
+                            setOnClickListener {
+                                openNotificationPolicyAccessSettings(this@ParentHomeActivity)
+                            }
+                        },
+                    )
+                },
+            )
+        }
 
         // P2: a per-child selector, and only when the roster actually holds
         // more than one managed phone — the single-child family never sees a
