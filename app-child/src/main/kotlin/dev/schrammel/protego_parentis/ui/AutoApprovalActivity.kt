@@ -255,7 +255,11 @@ class AutoApprovalEditActivity : RuleScopedActivity() {
             maxPerWindow = count,
             window = window,
         )
-        autoApprovalRuleStore(this, target).upsert(rule)
+        val store = autoApprovalRuleStore(this, target)
+        if (!store.upsert(rule)) {
+            toast(R.string.app_limits_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -265,14 +269,17 @@ class AutoApprovalEditActivity : RuleScopedActivity() {
         )
         // Same acknowledgement ContextRuleEditActivity gives for the identical
         // situation: this writes to the same remotely-synced store.
-        acknowledgeRuleWrite(autoApprovalRuleStore(this, target))
+        acknowledgeRuleWrite(store)
         finish()
     }
 
     private fun delete() {
         val name = existing?.name.orEmpty()
         val store = autoApprovalRuleStore(this, target)
-        store.delete(ruleId)
+        if (!store.delete(ruleId)) {
+            toast(R.string.app_limits_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,

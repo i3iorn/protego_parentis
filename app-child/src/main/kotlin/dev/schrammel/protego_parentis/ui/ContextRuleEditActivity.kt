@@ -683,7 +683,10 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     private fun delete() {
         val deleted = name
         val store = contextRuleRuleStore(this, target)
-        store.delete(ruleId)
+        if (!store.delete(ruleId)) {
+            toast(R.string.app_limits_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -1380,7 +1383,13 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     }
 
     private fun commit(rule: ContextRule) {
-        contextRuleRuleStore(this, target).upsert(rule)
+        val store = contextRuleRuleStore(this, target)
+        if (!store.upsert(rule)) {
+            // Keep the editor open with its input so nothing is reported as sent
+            // when it never left this phone (#417).
+            toast(R.string.app_limits_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -1391,7 +1400,7 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         // service already read the same store. A remote one only reaches the
         // child's own store once sync carries it there, which without this
         // would look identical from here: same button, same instant finish().
-        acknowledgeRuleWrite(contextRuleRuleStore(this, target))
+        acknowledgeRuleWrite(store)
         finish()
     }
 

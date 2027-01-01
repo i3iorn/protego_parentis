@@ -194,7 +194,7 @@ fun ContextRuleRuleStore.delete(id: String): Boolean =
  */
 interface AutoApprovalRuleStore : RuleWriteKind {
     fun read(): List<AutoApproval>
-    fun write(rules: List<AutoApproval>)
+    fun write(rules: List<AutoApproval>): Boolean
 }
 
 class LocalAutoApprovalRuleStore(private val context: Context) : AutoApprovalRuleStore,
@@ -202,12 +202,13 @@ class LocalAutoApprovalRuleStore(private val context: Context) : AutoApprovalRul
     override val writesRemotely: Boolean = false
     private val store = AutoApprovalStore(context)
     override fun read(): List<AutoApproval> = store.rules
-    override fun write(rules: List<AutoApproval>) {
+    override fun write(rules: List<AutoApproval>): Boolean {
         store.rules = rules
         // The mutation is the trigger: every other local store's write path
         // re-kicks enforcement, and this one's silence meant an auto-approval
         // edit re-applied only whenever some other mutation happened to fire.
         AppRegistry.ruleMutationSink.rulesChanged()
+        return true
     }
 }
 
@@ -215,8 +216,11 @@ class RemoteAutoApprovalRuleStore(private val context: Context, private val chil
     AutoApprovalRuleStore, RuleWriteKind {
     override val writesRemotely: Boolean = true
     override fun read(): List<AutoApproval> = PolicyReplication(context).readAutoApprovals(childId)
-    override fun write(rules: List<AutoApproval>) =
+    override fun write(rules: List<AutoApproval>): Boolean {
+        if (!mayWriteRuleset(context, childId)) return false
         SyncGraph.get(context).applyAutoApprovalEdit(rules, childId)
+        return true
+    }
 }
 
 fun autoApprovalRuleStore(context: Context, target: RuleScope): AutoApprovalRuleStore =
@@ -225,13 +229,11 @@ fun autoApprovalRuleStore(context: Context, target: RuleScope): AutoApprovalRule
 /** [AutoApprovalStore]'s find/upsert/delete convenience shape, generalised to either device. */
 fun AutoApprovalRuleStore.find(id: String): AutoApproval? = read().firstOrNull { it.id == id }
 
-fun AutoApprovalRuleStore.upsert(rule: AutoApproval) {
+fun AutoApprovalRuleStore.upsert(rule: AutoApproval): Boolean =
     write(read().filterNot { it.id == rule.id } + rule)
-}
 
-fun AutoApprovalRuleStore.delete(id: String) {
+fun AutoApprovalRuleStore.delete(id: String): Boolean =
     write(read().filterNot { it.id == id })
-}
 
 /**
  * Places, edited as [PlaceRef] — id/name/radius, never a coordinate — on

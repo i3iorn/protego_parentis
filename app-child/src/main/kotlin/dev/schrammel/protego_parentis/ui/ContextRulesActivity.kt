@@ -381,7 +381,9 @@ class ContextRulesActivity : RuleScopedActivity() {
      * rule lands in its new section's place straight away.
      */
     private fun toggleEnabled(rule: ContextRule, checked: Boolean) {
-        contextRuleRuleStore(this, target).upsert(rule.copy(enabled = checked))
+        if (!contextRuleRuleStore(this, target).upsert(rule.copy(enabled = checked))) {
+            toast(R.string.app_limits_save_failed)
+        }
         reload()
     }
 
