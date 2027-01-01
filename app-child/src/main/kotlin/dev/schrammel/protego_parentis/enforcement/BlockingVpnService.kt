@@ -109,7 +109,7 @@ class BlockingVpnService : VpnService() {
     }
 
     private fun close() {
-        runCatching { tunnel?.close() }
+        try { tunnel?.close() } catch (_: Exception) {}
         tunnel = null
     }
 

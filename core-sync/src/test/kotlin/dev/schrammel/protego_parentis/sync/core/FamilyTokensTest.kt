@@ -114,7 +114,7 @@ class FamilyTokensTest {
             { FamilyToken(TransportKind.NTFY, "https://ntfy.sh", "has/slash") },
         ).forEach { build ->
             try {
-                build()
+                org.junit.Assert.assertNotNull(build())
                 throw AssertionError("expected an unusable token to be refused")
             } catch (_: IllegalArgumentException) {
                 // Expected.

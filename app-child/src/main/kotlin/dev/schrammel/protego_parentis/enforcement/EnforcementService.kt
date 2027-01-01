@@ -134,7 +134,7 @@ class EnforcementService : Service() {
     private val onShutdown = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SHUTDOWN) return
-            runCatching { AppRegistry.realtimeSync.publishStopping() }
+            try { AppRegistry.realtimeSync.publishStopping() } catch (_: Exception) {}
         }
     }
 
@@ -279,9 +279,9 @@ class EnforcementService : Service() {
         handler.removeCallbacks(tick)
         worker.quitSafely()
         locator.shutdownNow()
-        runCatching { unregisterReceiver(onUnlocked) }
-        runCatching { unregisterReceiver(onPackagesChanged) }
-        runCatching { unregisterReceiver(onShutdown) }
+        try { unregisterReceiver(onUnlocked) } catch (_: Exception) {}
+        try { unregisterReceiver(onPackagesChanged) } catch (_: Exception) {}
+        try { unregisterReceiver(onShutdown) } catch (_: Exception) {}
         stopWatchingBluetooth?.invoke()
         super.onDestroy()
     }

@@ -21,7 +21,7 @@ class DementorApplication : Application() {
         super.onCreate()
         // Clear plaintext crash traces an older build might have left behind
         // before anything else; crash details are redacted and sealed now.
-        runCatching { CrashCapture(this).purgeLegacy() }
+        try { CrashCapture(this).purgeLegacy() } catch (_: Exception) {}
         // Crash recovery is installed first so a crash during installation of
         // the composition root is still caught.
         CrashRecovery.install(

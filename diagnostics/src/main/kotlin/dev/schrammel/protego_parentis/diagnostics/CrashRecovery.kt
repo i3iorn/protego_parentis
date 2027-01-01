@@ -62,21 +62,21 @@ object CrashRecovery {
             // already shown it can throw from somewhere unexpected — each is
             // wrapped so a failure recording the crash cannot prevent
             // recovering from it.
-            runCatching {
+            try {
                 Log.e(TAG, "Uncaught exception on '${thread.name}'; recovering", throwable)
-            }
-            runCatching { Diagnostics.record(app, DiagnosticEvent.APP_CRASHED, commit = true) }
+            } catch (_: Exception) {}
+            try { Diagnostics.record(app, DiagnosticEvent.APP_CRASHED, commit = true) } catch (_: Exception) {}
             // Recorded before anything else, so a failure later in this handler
             // cannot lose it with the process. Crash details never leave the
             // phone: CrashCapture redacts and seals them.
-            runCatching { CrashCapture(app).recordUncaught(thread.name, throwable) }
+            try { CrashCapture(app).recordUncaught(thread.name, throwable) } catch (_: Exception) {}
 
             if (runCatching { isLooping(app) }.getOrDefault(false)) {
                 previous?.uncaughtException(thread, throwable)
                 return@setDefaultUncaughtExceptionHandler
             }
 
-            runCatching { restartLauncher().restart(app) }
+            try { restartLauncher().restart(app) } catch (_: Exception) {}
             Process.killProcess(Process.myPid())
             exitProcess(1)
         }

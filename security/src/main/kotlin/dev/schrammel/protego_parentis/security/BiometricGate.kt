@@ -82,7 +82,7 @@ class BiometricGate(context: Context) {
     fun disable() {
         isEnabled = false
         prefs.edit { putBoolean(KEY_INVALIDATED, false) }
-        runCatching { keyStore().deleteEntry(ALIAS) }
+        try { keyStore().deleteEntry(ALIAS) } catch (_: Exception) {}
     }
 
     /**
@@ -136,7 +136,7 @@ class BiometricGate(context: Context) {
             // sitting there failing, and the PIN is what gets somebody back in.
             isEnabled = false
             prefs.edit { putBoolean(KEY_INVALIDATED, true) }
-            runCatching { keyStore().deleteEntry(ALIAS) }
+            try { keyStore().deleteEntry(ALIAS) } catch (_: Exception) {}
         }
         null
     }
@@ -155,7 +155,7 @@ class BiometricGate(context: Context) {
 
     private fun createKey() {
         val store = keyStore()
-        runCatching { store.deleteEntry(ALIAS) }
+        try { store.deleteEntry(ALIAS) } catch (_: Exception) {}
 
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).apply {
             init(

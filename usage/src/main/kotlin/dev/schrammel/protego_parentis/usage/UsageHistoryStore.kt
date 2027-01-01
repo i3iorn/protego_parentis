@@ -151,7 +151,7 @@ class UsageHistoryStore(
 
     /** Used by the release flow; history is the child's data and goes with them. */
     fun clear() {
-        runCatching { file.delete() }
+        try { file.delete() } catch (_: Exception) {}
         synchronized(cacheLock) {
             cachedStamp = Long.MIN_VALUE
             cachedValue = emptyList()
