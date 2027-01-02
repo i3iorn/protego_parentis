@@ -173,6 +173,16 @@ class SyncCodecTest {
             assertNull("threw or accepted: $it", SyncCodec.decode(it))
         }
     }
+
+    @Test
+    fun `NFC and NFD passphrases derive identical keys (backward compatible)`() {
+        // Visually identical Swedish åäö passphrases, in NFC and NFD.
+        val nfc = "mål årt"
+        val nfd = "ma\u030a l\u00e4rt"
+        val key1 = MessageCrypto.deriveKey(nfc, TOPIC)
+        val key2 = MessageCrypto.deriveKey(nfd, TOPIC)
+        assertEquals(key1.encoded, key2.encoded)
+    }
 }
 
 class ReplayGuardTest {
