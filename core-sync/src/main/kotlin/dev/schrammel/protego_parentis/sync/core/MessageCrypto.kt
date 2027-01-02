@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync.core
 
 import java.security.SecureRandom
 import java.util.Base64
+import java.text.Normalizer
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -114,8 +115,14 @@ object MessageCrypto {
         }
         require(salt.isNotBlank()) { "salt must not be blank" }
 
+        // Visually identical Swedish åäö passphrases can arrive as NFC or NFD
+        // (typed vs pasted), which would derive two different keys. NFC is a
+        // fixed point for every passphrase already in NFC, so normalising here
+        // is backward compatible and makes every entry boundary agree.
+        val normalized = Normalizer.normalize(passphrase.trim(), Normalizer.Form.NFC)
+
         val spec = PBEKeySpec(
-            passphrase.toCharArray(),
+            normalized.toCharArray(),
             salt.toByteArray(Charsets.UTF_8),
             PBKDF2_ITERATIONS,
             KEY_BITS,
