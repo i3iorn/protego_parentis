@@ -109,6 +109,7 @@ internal class PlaceRefReplication(context: Context) {
         val root = "${ReplicationRules.POLICY}/${childId.value}/$PATH_PLACES"
         refs.forEach { ref ->
             val placeRoot = "$root/${ref.id.value}"
+            put("$placeRoot/$FIELD_PLACE_DELETED", null)
             put("$placeRoot/$FIELD_PLACE_NAME", ref.name)
             put("$placeRoot/$FIELD_PLACE_RADIUS", ref.radiusMetres.toString())
         }

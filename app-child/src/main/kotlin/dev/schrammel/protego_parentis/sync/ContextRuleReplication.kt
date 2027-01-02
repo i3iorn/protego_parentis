@@ -138,6 +138,9 @@ internal class ContextRuleReplication(context: Context) {
         with(records) {
             rules.forEach { rule ->
                 val ruleRoot = "$root/${rule.id}"
+                // Clear any prior deleted marker so a re-created deterministic id
+                // is live again (#473). Unchanged null values are skipped by writeAll.
+                put("$ruleRoot/$FIELD_RULE_DELETED", null)
                 // Every format-specific field this rule held before, written
                 // null unless set again below, so a rule that moves between
                 // V1 and V2, or loses an action, leaves nothing stale behind.

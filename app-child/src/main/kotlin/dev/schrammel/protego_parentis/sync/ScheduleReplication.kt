@@ -140,6 +140,7 @@ internal class ScheduleReplication(context: Context) {
         with(records) {
             schedules.forEach { schedule ->
                 val scheduleRoot = "$root/${schedule.id}"
+                put("$scheduleRoot/$FIELD_SCHEDULE_DELETED", null)
                 put("$scheduleRoot/$FIELD_SCHEDULE_NAME", schedule.name)
                 put("$scheduleRoot/$FIELD_SCHEDULE_START", schedule.startMinuteOfDay.toString())
                 put("$scheduleRoot/$FIELD_SCHEDULE_END", schedule.endMinuteOfDay.toString())

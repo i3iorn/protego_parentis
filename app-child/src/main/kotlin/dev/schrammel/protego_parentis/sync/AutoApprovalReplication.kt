@@ -94,6 +94,7 @@ internal class AutoApprovalReplication(context: Context) {
         val root = "${ReplicationRules.POLICY}/${childId.value}/$PATH_AUTO_APPROVAL"
         rules.forEach { rule ->
             val ruleRoot = "$root/${rule.id}"
+            put("$ruleRoot/$FIELD_AUTO_DELETED", null)
             put("$ruleRoot/$FIELD_AUTO_NAME", rule.name)
             put("$ruleRoot/$FIELD_AUTO_ENABLED", rule.enabled.toString())
             put("$ruleRoot/$FIELD_AUTO_MAX_MINUTES", rule.maxAmount.inWholeMinutes.toString())
