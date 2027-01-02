@@ -47,8 +47,8 @@ internal class RequestSyncHandler(
         val note = message.field(FIELD_NOTE)
 
         val changed = when (message.field(FIELD_STATE)) {
-            RequestState.APPROVED.name -> requests.approve(id, note)
-            RequestState.DENIED.name -> requests.deny(id, note)
+            RequestState.APPROVED.name -> requests.decideFromReplica(id, approved = true, decidedAt = message.sentAt, note = note)
+            RequestState.DENIED.name -> requests.decideFromReplica(id, approved = false, decidedAt = message.sentAt, note = note)
             else -> false
         }
         // A sync-delivered answer must unblock (or keep blocked) right away,
@@ -142,8 +142,8 @@ internal class RequestSyncHandler(
         RequestReplication(appContext).all().forEach { replicated ->
             val local = replicated.localId?.let(::RequestId) ?: return@forEach
             val changed = when (replicated.state) {
-                RequestState.APPROVED -> requests.approve(local, replicated.note)
-                RequestState.DENIED -> requests.deny(local, replicated.note)
+                RequestState.APPROVED -> requests.decideFromReplica(local, approved = true, decidedAt = replicated.decidedAt, note = replicated.note)
+                RequestState.DENIED -> requests.decideFromReplica(local, approved = false, decidedAt = replicated.decidedAt, note = replicated.note)
                 else -> false
             }
             if (changed) anyChanged = true

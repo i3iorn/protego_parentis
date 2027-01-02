@@ -28,6 +28,14 @@ import kotlin.time.Duration.Companion.minutes
  * splitting them would allow a request marked approved with no time actually
  * granted, which is the one outcome guaranteed to destroy trust in the feature.
  */
+/**
+ * Clock-skew grace (seconds) allowed past `expiresAt` for a decision whose
+ * parent-authored `decidedAt` was near expiry, and for a parent's settle tap
+ * landing just after `expiresAt` on the receiving phone (#491). Also covers
+ * second-granularity `expiresAt` truncation on the wire.
+ */
+const val REQUEST_DECISION_SKEW_GRACE_SECONDS: Long = 30L
+
 class RequestCoordinator(
     context: Context,
     /**
@@ -199,6 +207,65 @@ class RequestCoordinator(
         record(AuditActor.PARENT, AuditAction.REQUEST_DENIED, denied)
         notifier.notifyDecision(denied)
         onDecided?.invoke(denied)
+        return true
+    }
+
+    /**
+     * Applies a decision that arrived over sync from a parent (#491).
+     *
+     * - Reads stored request without persisting lazy `EXPIRED`, so an in-transit
+     *   request never burns `EXPIRED` before its timely decision is considered.
+     * - Judges expiry by parent-authored `decidedAt` (falling back to [now] only
+     *   when absent) against `expiresAt` + [REQUEST_DECISION_SKEW_GRACE_SECONDS],
+     *   not by child receipt/arrival time.
+     * - Stamps `decidedAt` and the grant's `grantedAt`/`expiresAt` from the
+     *   decision time so bonus time never extends into an extra next-day window
+     *   merely because sync arrived after a policy-day boundary.
+     * - Never invokes `onDecided` (would echo a sync-received decision back).
+     */
+    fun decideFromReplica(
+        id: RequestId,
+        approved: Boolean,
+        decidedAt: Instant?,
+        note: String?,
+        now: Instant = Instant.now(),
+    ): Boolean {
+        val request = requests.findStored(id) ?: return false
+        if (!request.state.isOpen) return false
+
+        val decisionTime = decidedAt ?: now
+        if (decisionTime.isAfter(request.expiresAt.plusSeconds(REQUEST_DECISION_SKEW_GRACE_SECONDS))) {
+            return false
+        }
+        val appliedAt = if (decisionTime.isAfter(now)) now else decisionTime
+        val cleanNote = note?.trim()?.takeIf(String::isNotEmpty)
+
+        if (approved) {
+            val (result, grant) = RequestRules.approve(
+                request = request,
+                now = appliedAt,
+                by = DECIDED_BY_PARENT,
+                grantExpiresAt = endOfToday(appliedAt),
+                grantId = GrantId(UUID.randomUUID().toString()),
+                note = cleanNote,
+            )
+            // Grant first, matching approve(): recoverable spare time rather than ungranted approval.
+            grants.add(grant)
+            requests.save(result)
+            record(AuditActor.PARENT, AuditAction.REQUEST_APPROVED, result)
+            notifier.notifyDecision(result)
+            return true
+        }
+
+        val denied = RequestRules.deny(
+            request = request,
+            now = appliedAt,
+            by = DECIDED_BY_PARENT,
+            note = cleanNote,
+        )
+        requests.save(denied)
+        record(AuditActor.PARENT, AuditAction.REQUEST_DENIED, denied)
+        notifier.notifyDecision(denied)
         return true
     }
 

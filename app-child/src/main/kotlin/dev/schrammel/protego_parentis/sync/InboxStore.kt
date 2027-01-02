@@ -2,6 +2,7 @@ package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
 import dev.schrammel.protego_parentis.model.RequestState
+import dev.schrammel.protego_parentis.rules.REQUEST_DECISION_SKEW_GRACE_SECONDS
 import java.time.Instant
 
 /**
@@ -25,7 +26,8 @@ data class IncomingRequest(
     val decidedAt: Instant? = null,
     val decisionNote: String? = null,
 ) {
-    fun isOpenAt(now: Instant): Boolean = state.isOpen && now.isBefore(expiresAt)
+    fun isOpenAt(now: Instant): Boolean =
+        state.isOpen && now.isBefore(expiresAt.plusSeconds(REQUEST_DECISION_SKEW_GRACE_SECONDS))
 }
 
 /**
@@ -61,7 +63,7 @@ class InboxStore(context: Context) {
                 reason = request.reason,
                 raisedAt = request.at,
                 expiresAt = request.expiresAt,
-                state = if (request.state.isOpen && !now.isBefore(request.expiresAt)) {
+                state = if (request.state.isOpen && !now.isBefore(request.expiresAt.plusSeconds(REQUEST_DECISION_SKEW_GRACE_SECONDS))) {
                     RequestState.EXPIRED
                 } else {
                     request.state
@@ -100,7 +102,7 @@ class InboxStore(context: Context) {
         // pending on every parent's phone forever.
         val target = replication.all().firstOrNull { it.id == id || it.localId == id }
             ?: return false
-        if (!target.state.isOpen || !now.isBefore(target.expiresAt)) return false
+        if (!target.state.isOpen || !now.isBefore(target.expiresAt.plusSeconds(REQUEST_DECISION_SKEW_GRACE_SECONDS))) return false
         if (!replication.decide(target.id, state, note, decidedBy)) return false
 
         // Sent now rather than at the next poll. A parent phone has no
