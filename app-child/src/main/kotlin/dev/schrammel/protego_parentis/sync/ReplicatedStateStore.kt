@@ -137,7 +137,10 @@ class ReplicatedStateStore(context: Context) {
             .filterKeys { ReplicationRules.mayWrite(role, it, DeviceId(origin)) }
             .filterKeys { ReplicationRules.mayWriteRequestField(role, it) }
             .filter { (_, value) -> (value?.length ?: 0) <= ReplicationRules.MAX_VALUE_LENGTH }
-            .filter { (path, value) -> current[path]?.value != value }
+            .filter { (path, value) ->
+                ReplicationRules.modeOf(path) == ReplicationRules.ReplicationMode.VOLATILE ||
+                    current[path]?.value != value
+            }
         if (changed.isEmpty()) return emptyList()
 
         val lamport = clock.tick()
