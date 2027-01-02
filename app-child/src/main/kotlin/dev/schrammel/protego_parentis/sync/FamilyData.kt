@@ -28,6 +28,7 @@ object FamilyData {
      */
     fun forget(context: Context) {
         RosterStore(context).forgetAll()
+        SyncConfigStore(context).forgetReplayState()
         HeartbeatStore(context).latest = null
         NewAppStore(context).forgetAll()
         DailySummaryStore(context).forget()

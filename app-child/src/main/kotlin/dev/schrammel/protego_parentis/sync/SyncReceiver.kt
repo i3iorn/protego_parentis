@@ -283,7 +283,7 @@ class SyncReceiver(
 
     /** Refuses a message that decrypted fine but is too old, too new, or already seen. */
     private fun admitReplay(message: SyncMessage, now: Instant, seen: List<SeenMessage>): Boolean {
-        val admission = ReplayGuard.admit(message, now, seen, trustedFloor = config.replayFloor())
+        val admission = ReplayGuard.admit(message, now, seen, trustedFloor = config.replayFloor(now))
         if (admission is Admission.Reject) {
             Log.w(TAG, "Refused message ${message.id}: ${admission.reason}")
             Diagnostics.record(
@@ -349,7 +349,7 @@ class SyncReceiver(
     /** Marks an admitted message seen, so a later replay of it is refused. */
     private fun rememberReplay(message: SyncMessage, now: Instant, seen: List<SeenMessage>) {
         val remembered = ReplayGuard.remember(message, now, seen)
-        config.rememberSeen(remembered.seen)
+        config.rememberSeen(remembered.seen, now)
         if (remembered.droppedWhileFresh > 0) {
             // The ceiling was reached, which real traffic does not do. Ids were
             // discarded while the messages they name could still be replayed, so

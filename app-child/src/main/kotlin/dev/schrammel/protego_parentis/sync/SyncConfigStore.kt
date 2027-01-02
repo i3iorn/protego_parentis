@@ -149,11 +149,20 @@ class SyncConfigStore(context: Context) {
         topic: String,
         passphrase: String,
     ) {
+        val trimmedTopic = topic.trim()
+        val topicChanged = prefs.getString(KEY_TOPIC, null).orEmpty() != trimmedTopic
         prefs.edit {
             putBoolean(KEY_ENABLED, enabled)
             putString(KEY_TRANSPORT, transport.name)
             putString(KEY_SERVER, serverUrl.trim().trimEnd('/').ifBlank { DEFAULT_SERVER })
-            putString(KEY_TOPIC, topic.trim())
+            putString(KEY_TOPIC, trimmedTopic)
+            if (topicChanged) {
+                // Replay memory belongs to the family on this topic. Carrying a
+                // future floor from a previous topic can refuse the new family's
+                // messages as TOO_OLD indefinitely.
+                remove(KEY_SEEN)
+                remove(KEY_REPLAY_FLOOR)
+            }
         }
         // Only overwrite when something was actually typed, so reopening the
         // screen and saving does not wipe a stored passphrase.
@@ -378,12 +387,19 @@ class SyncConfigStore(context: Context) {
             ?.mapNotNull(::decodeSeen)
             .orEmpty()
 
-    fun rememberSeen(seen: List<SeenMessage>) {
+    fun rememberSeen(seen: List<SeenMessage>, now: Instant = Instant.now()) {
         val newest = seen.maxOfOrNull { it.sentAt.epochSecond }
+        val ceiling = now.epochSecond + ReplayGuard.CLOCK_SKEW_ALLOWANCE.inWholeSeconds
         prefs.edit {
             putString(KEY_SEEN, seen.joinToString(SEPARATOR) { "${it.id}$SEEN_AT${it.sentAt.epochSecond}" })
-            // Only ever raised: see replayFloor.
-            if (newest != null && newest > prefs.getLong(KEY_REPLAY_FLOOR, 0L)) putLong(KEY_REPLAY_FLOOR, newest)
+            // Only ever raised — and never above real now plus the allowed clock
+            // skew. Without that ceiling, a message admitted at now+4m raises floor
+            // to now+4m, which lets a next message at now+8m pass TOO_NEW against
+            // floor and raise it again: an unbounded ratchet that once persisted
+            // makes every real-time message TOO_OLD forever.
+            if (newest != null && newest <= ceiling && newest > prefs.getLong(KEY_REPLAY_FLOOR, 0L)) {
+                putLong(KEY_REPLAY_FLOOR, newest)
+            }
         }
     }
 
@@ -393,9 +409,32 @@ class SyncConfigStore(context: Context) {
      * trustedFloor. Kept apart from the seen list, which forgets entries after
      * a day, because the floor has to outlast a phone that was quiet for longer
      * than that before its clock was wound back.
+     *
+     * A stored floor above real now plus the clock-skew allowance cannot have
+     * come from ordinary admitted traffic on a correctly set clock; it is a
+     * poisoned floor (from a past clock excursion or an older build's ratchet).
+     * Clamping it back to `now` self-heals an already-poisoned install instead
+     * of refusing every non-chat message until app data is wiped.
      */
-    fun replayFloor(): Instant? =
-        prefs.getLong(KEY_REPLAY_FLOOR, 0L).takeIf { it > 0L }?.let(Instant::ofEpochSecond)
+    fun replayFloor(now: Instant = Instant.now()): Instant? {
+        val stored = prefs.getLong(KEY_REPLAY_FLOOR, 0L)
+        if (stored <= 0L) return null
+        val maxSaneSeconds = now.epochSecond + ReplayGuard.CLOCK_SKEW_ALLOWANCE.inWholeSeconds
+        if (stored > maxSaneSeconds) {
+            val clamped = now.epochSecond.coerceAtLeast(1L)
+            prefs.edit(commit = true) { putLong(KEY_REPLAY_FLOOR, clamped) }
+            return Instant.ofEpochSecond(clamped)
+        }
+        return Instant.ofEpochSecond(stored)
+    }
+
+    /** Drops persisted replay memory (seen ids and floor) on leave or family change. */
+    fun forgetReplayState() {
+        prefs.edit(commit = true) {
+            remove(KEY_SEEN)
+            remove(KEY_REPLAY_FLOOR)
+        }
+    }
 
     private fun decodeSeen(raw: String): SeenMessage? {
         val at = raw.lastIndexOf(SEEN_AT)
