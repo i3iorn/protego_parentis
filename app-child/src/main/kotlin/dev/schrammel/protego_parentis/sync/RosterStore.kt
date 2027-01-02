@@ -101,6 +101,10 @@ class RosterStore(context: Context) {
             )
             writeKnown(devices.filterNot { it.id == id } + device)
             writePending(pending.filterNot { it.id == id })
+            // Human approval lifts any earlier explicit revocation record.
+            prefs.edit(commit = true) {
+                putStringSet(KEY_REVOKED_PARENTS, HashSet(revokedParentIds() - id.value))
+            }
             device
         }
 
@@ -158,13 +162,47 @@ class RosterStore(context: Context) {
         prefs.edit { putStringSet(KEY_REFUSED, refused - id.value) }
     }
 
-    /** Removes a device's trust. It can ask again, and be looked at again. */
+    /**
+     * Removes a device's trust. It can ask again, and be looked at again.
+     *
+     * For a PARENT target also records the id in the persisted revocation ledger
+     * ([revokedParentIds]): local `known` removal alone used to let `pullIntoRoster`
+     * silently re-enrol the just-revoked parent from live replica rows on the very
+     * next ROSTER message before `push()` had run. The ledger is consulted on every
+     * pull and cleared only on an explicit approval, trusted vouch, or leave.
+     */
     fun revoke(id: DeviceId) = synchronized(LOCK) {
+        val targetRole = devices.firstOrNull { it.id == id }?.role
+            ?: pending.firstOrNull { it.id == id }?.role
         writeKnown(devices.filterNot { it.id == id })
         writePending(pending.filterNot { it.id == id })
         // Not added to the refused list: removing a device is usually a prelude to
         // adding it back, and a removal that also made it invisible would look
-        // like the app had broken.
+        // like the app had broken. Background pulls are still barred by the
+        // revocation ledger so only an explicit re-approval can bring it back.
+        if (targetRole == SyncRole.PARENT) {
+            prefs.edit(commit = true) {
+                putStringSet(KEY_REVOKED_PARENTS, HashSet(revokedParentIds() + id.value))
+            }
+        }
+    }
+
+    /** Device ids of parents this phone has explicitly revoked or seen tombstoned. */
+    fun revokedParentIds(): Set<String> =
+        prefs.getStringSet(KEY_REVOKED_PARENTS, emptySet()).orEmpty().toSet()
+
+    /** Records a parent revocation learned from replica tombstones even if not locally held. */
+    internal fun markRevokedParentId(id: String) = synchronized(LOCK) {
+        prefs.edit(commit = true) {
+            putStringSet(KEY_REVOKED_PARENTS, HashSet(revokedParentIds() + id))
+        }
+    }
+
+    /** Clears the revocation mark for a device a trusted parent vouched for. */
+    internal fun clearRevocationRecord(id: DeviceId) = synchronized(LOCK) {
+        prefs.edit(commit = true) {
+            putStringSet(KEY_REVOKED_PARENTS, HashSet(revokedParentIds() - id.value))
+        }
     }
 
     /**
@@ -296,6 +334,7 @@ class RosterStore(context: Context) {
         const val KEY_KNOWN = "known"
         const val KEY_PENDING = "pending"
         const val KEY_REFUSED = "refused"
+        const val KEY_REVOKED_PARENTS = "revoked_parents"
 
         /** Enough for a large family plus a few reinstalls; not enough to flood. */
         const val MAX_PENDING = 10

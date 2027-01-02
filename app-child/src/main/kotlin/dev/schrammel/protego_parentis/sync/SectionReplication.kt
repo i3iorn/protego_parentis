@@ -247,16 +247,19 @@ class RosterReplication(context: Context) {
                 put("$root/role", device.role.name)
                 put("$root/key", device.publicKey)
             }
-            // A device this phone has revoked is tombstoned rather than dropped,
-            // so the removal actually travels — see RosterStore.revoke and the
-            // rule that a revoke may never name the managed phone.
+            // Tombstone ONLY ids in the explicit revocation ledger — never ids
+            // merely absent from this phone's local RosterStore. Local absence
+            // is not revocation intent (self is never in local roster, and child
+            // approval is per-phone), and tombstoning by absence caused peers
+            // to revoke this phone itself and churn children across parents.
             val live = known.map { it.id.value }.toSet()
-            state.idsUnder(ReplicationRules.ROSTER)
-                .filterNot { it in live }
-                .forEach { gone ->
-                    state.entries.keys
-                        .filter { it.startsWith("${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}$gone/") }
-                        .forEach { put(it, null) }
+            val rootPrefix = "${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}"
+            roster.revokedParentIds()
+                .filterNot { it == origin || it in live }
+                .forEach { revokedId ->
+                    put("$rootPrefix$revokedId/name", null)
+                    put("$rootPrefix$revokedId/role", null)
+                    put("$rootPrefix$revokedId/key", null)
                 }
         }
         return state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
@@ -274,10 +277,12 @@ class RosterReplication(context: Context) {
     fun pullIntoRoster() {
         val self = LocalDeviceId.current()
         val held = roster.devices.map { it.id.value }.toSet()
+        val revokedParents = roster.revokedParentIds()
+        val refused = roster.refused
         val root = "${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}"
 
         state.idsUnder(ReplicationRules.ROSTER)
-            .filterNot { it == self || it in held }
+            .filterNot { it == self || it in held || it in revokedParents || it in refused }
             .forEach { id ->
                 val fields = state.children("${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}$id")
                 val vouch = Vouch(
@@ -320,6 +325,10 @@ class RosterReplication(context: Context) {
         tombstonedIds
             .filterNot { it == self || it in liveIds }
             .forEach { id ->
+                // Remember the tombstoned id in the revocation ledger even if we
+                // did not hold it locally, so a later higher-Lamport live write
+                // from a stale peer cannot silently re-enrol it via pullIntoRoster.
+                roster.markRevokedParentId(id)
                 val target = roster.devices.firstOrNull { it.id.value == id } ?: return@forEach
                 if (!Enrolment.shouldAcceptRevoke(target.role)) return@forEach
                 roster.revoke(target.id)

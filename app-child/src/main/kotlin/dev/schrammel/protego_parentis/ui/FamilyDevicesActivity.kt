@@ -16,6 +16,7 @@ import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.HeartbeatStore
+import dev.schrammel.protego_parentis.sync.RosterReplication
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.SyncConfigStore
 import dev.schrammel.protego_parentis.sync.SyncCoordinator
@@ -503,6 +504,11 @@ class FamilyDevicesActivity : ParentGatedActivity() {
             // family still has to reach them over sync, and until this toast
             // existed there was nothing here to say which one just happened.
             if (Enrolment.shouldAcceptRevoke(device.role)) {
+                // Write replica tombstones at once alongside the one-shot revoke
+                // so an offline parent converges via replica and this phone never
+                // re-enrols them from stale rows in between.
+                RosterReplication(this).push()
+                sync.publishPendingOps()
                 sync.publishRevoke(device)
                 toast(getString(R.string.devices_revoked_told_family))
             } else {

@@ -64,6 +64,7 @@ internal class DeviceTrustHandler(
         }
         if (roster.devices.any { it.id == vouch.id }) return false
 
+        roster.clearRevocationRecord(vouch.id)
         roster.enrol(vouch)
         // Re-approving a device is a person (or a trusted parent's explicit vouch)
         // deciding to trust it again — the moment HeartbeatStore's tamper flag is
@@ -112,6 +113,10 @@ internal class DeviceTrustHandler(
         if (!Enrolment.shouldAcceptRevoke(target.role)) return false
 
         roster.revoke(revokedId)
+        // Write replica tombstones now rather than waiting for a later poll's
+        // push, and flush them alongside the legacy one-shot revoke message.
+        RosterReplication(appContext).push()
+        publisher.publishPendingOps()
         Audit.record(
             context = appContext,
             actor = AuditActor.PARENT,
