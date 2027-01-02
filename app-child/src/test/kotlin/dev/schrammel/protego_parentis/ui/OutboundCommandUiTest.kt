@@ -124,6 +124,24 @@ class OutboundCommandUiTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    private fun awaitCondition(description: String, condition: () -> Boolean) {
+        val main = shadowOf(Looper.getMainLooper())
+        val deadline = System.nanoTime() + 10_000_000_000L
+        val park = CountDownLatch(1)
+        while (System.nanoTime() < deadline) {
+            main.idle()
+            Audit.awaitIdle()
+            if (condition()) {
+                main.idle()
+                return
+            }
+            park.await(5, TimeUnit.MILLISECONDS)
+        }
+        main.idle()
+        Audit.awaitIdle()
+        assertTrue("Timed out waiting for: $description", condition())
+    }
+
     private fun auditCount(action: AuditAction): Int {
         Audit.awaitIdle()
         return Audit.entries(context).count { it.action == action }
@@ -147,8 +165,10 @@ class OutboundCommandUiTest {
         assertTrue(publishLatch.await(15, TimeUnit.SECONDS))
         drainOutcomes()
 
+        awaitCondition("Lock Now failure toast") {
+            ShadowToast.getTextOfLatestToast() == activity.getString(R.string.sync_command_not_sent)
+        }
         assertEquals("failed Lock Now must not record success audit", before, auditCount(AuditAction.DEVICE_LOCKED))
-        assertEquals(activity.getString(R.string.sync_command_not_sent), ShadowToast.getTextOfLatestToast())
         activity.finish()
     }
 
@@ -167,8 +187,10 @@ class OutboundCommandUiTest {
         assertTrue(publishLatch.await(15, TimeUnit.SECONDS))
         drainOutcomes()
 
-        assertEquals(before + 1, auditCount(AuditAction.DEVICE_LOCKED))
-        assertEquals(activity.getString(R.string.parent_lock_sent), ShadowToast.getTextOfLatestToast())
+        awaitCondition("Lock Now sent audit and toast") {
+            auditCount(AuditAction.DEVICE_LOCKED) == before + 1 &&
+                ShadowToast.getTextOfLatestToast() == activity.getString(R.string.parent_lock_sent)
+        }
         activity.finish()
     }
 
@@ -192,8 +214,10 @@ class OutboundCommandUiTest {
         assertTrue(publishLatch.await(15, TimeUnit.SECONDS))
         drainOutcomes()
 
+        awaitCondition("Bonus failure toast") {
+            ShadowToast.getTextOfLatestToast() == activity.getString(R.string.sync_command_not_sent)
+        }
         assertEquals(before, auditCount(AuditAction.BONUS_GRANTED))
-        assertEquals(activity.getString(R.string.sync_command_not_sent), ShadowToast.getTextOfLatestToast())
         assertFalse("activity stays open on failed bonus so parent can retry", activity.isFinishing)
         activity.finish()
     }
@@ -217,9 +241,11 @@ class OutboundCommandUiTest {
         assertTrue(publishLatch.await(15, TimeUnit.SECONDS))
         drainOutcomes()
 
+        awaitCondition("Bonus queued toast and outbox entry") {
+            ShadowToast.getTextOfLatestToast() == activity.getString(R.string.sync_command_queued) &&
+                OneShotOutbox(context).allEntries().size == 1
+        }
         assertEquals(before, auditCount(AuditAction.BONUS_GRANTED))
-        assertEquals(activity.getString(R.string.sync_command_queued), ShadowToast.getTextOfLatestToast())
-        assertEquals("bonus persisted in durable outbox", 1, OneShotOutbox(context).allEntries().size)
         assertFalse(activity.isFinishing)
         activity.finish()
     }
@@ -240,9 +266,11 @@ class OutboundCommandUiTest {
         assertTrue(publishLatch.await(15, TimeUnit.SECONDS))
         drainOutcomes()
 
-        assertEquals(before + 1, auditCount(AuditAction.BONUS_GRANTED))
         val expectedToast = activity.resources.getQuantityString(R.plurals.parent_bonus_sent, 10, 10)
-        assertEquals(expectedToast, ShadowToast.getTextOfLatestToast())
+        awaitCondition("Bonus sent audit and toast") {
+            auditCount(AuditAction.BONUS_GRANTED) == before + 1 &&
+                ShadowToast.getTextOfLatestToast() == expectedToast
+        }
         assertTrue(activity.isFinishing)
     }
 
