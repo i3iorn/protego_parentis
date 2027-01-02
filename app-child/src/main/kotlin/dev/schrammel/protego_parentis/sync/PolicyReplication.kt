@@ -379,9 +379,9 @@ class PolicyReplication(context: Context) {
                     forceSafeSearch = if (applySafe) safe else curFilter.forceSafeSearch,
                     restrictYouTube = if (applyYt) yt else curFilter.restrictYouTube,
                     blockIncognito = if (applyInc) inc else curFilter.blockIncognito,
-                    blockedUrls = if (urlsBlockedChanged) members("$root/$PATH_WEB_BLOCKED_URLS").toList()
+                    blockedUrls = if (urlsBlockedChanged) records.getWebFilterUrls("$root/$PATH_WEB_BLOCKED_URLS")
                         else curFilter.blockedUrls,
-                    allowedUrls = if (urlsAllowedChanged) members("$root/$PATH_WEB_ALLOWED_URLS").toList()
+                    allowedUrls = if (urlsAllowedChanged) records.getWebFilterUrls("$root/$PATH_WEB_ALLOWED_URLS")
                         else curFilter.allowedUrls,
                     suspendUnmanagedBrowsers = if (applySusp) susp else curFilter.suspendUnmanagedBrowsers,
                 )
@@ -463,8 +463,8 @@ class PolicyReplication(context: Context) {
             webFilterSafeSearch = value(PATH_WEB_SAFE_SEARCH)?.toBooleanStrictOrNull() ?: false,
             webFilterYoutube = value(PATH_WEB_YOUTUBE)?.toBooleanStrictOrNull() ?: false,
             webFilterIncognito = value(PATH_WEB_INCOGNITO)?.toBooleanStrictOrNull() ?: false,
-            webFilterBlockedUrls = members("$root/$PATH_WEB_BLOCKED_URLS"),
-            webFilterAllowedUrls = members("$root/$PATH_WEB_ALLOWED_URLS"),
+            webFilterBlockedUrls = records.getWebFilterUrls("$root/$PATH_WEB_BLOCKED_URLS"),
+            webFilterAllowedUrls = records.getWebFilterUrls("$root/$PATH_WEB_ALLOWED_URLS"),
             webFilterSuspendBrowsers = value(PATH_WEB_SUSPEND_BROWSERS)?.toBooleanStrictOrNull() ?: false,
             webFilterCountVisits = value(PATH_WEB_COUNT_VISITS)?.toBooleanStrictOrNull() ?: false,
             goalEnabled = value(PATH_GOAL_ENABLED)?.toBooleanStrictOrNull() ?: false,
@@ -607,8 +607,8 @@ class PolicyReplication(context: Context) {
             put("$root/$PATH_WEB_SAFE_SEARCH", snapshot.webFilterSafeSearch.toString())
             put("$root/$PATH_WEB_YOUTUBE", snapshot.webFilterYoutube.toString())
             put("$root/$PATH_WEB_INCOGNITO", snapshot.webFilterIncognito.toString())
-            putMembers("$root/$PATH_WEB_BLOCKED_URLS", snapshot.webFilterBlockedUrls)
-            putMembers("$root/$PATH_WEB_ALLOWED_URLS", snapshot.webFilterAllowedUrls)
+            putWebFilterUrls("$root/$PATH_WEB_BLOCKED_URLS", snapshot.webFilterBlockedUrls)
+            putWebFilterUrls("$root/$PATH_WEB_ALLOWED_URLS", snapshot.webFilterAllowedUrls)
             put("$root/$PATH_WEB_SUSPEND_BROWSERS", snapshot.webFilterSuspendBrowsers.toString())
             put("$root/$PATH_WEB_COUNT_VISITS", snapshot.webFilterCountVisits.toString())
 

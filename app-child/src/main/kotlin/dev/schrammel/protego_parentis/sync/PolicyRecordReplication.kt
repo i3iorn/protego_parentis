@@ -87,6 +87,26 @@ internal class PolicyRecordReplication(context: Context) {
             .forEach { gone -> put("$root/$gone", null) }
     }
 
+    /** Store the given URLs under deterministic short-SHA-256 path segments,
+     *  so multi-segment URLs never break `children()` or the well-formed-path
+     *  filter. The URL string itself is kept as the register value.
+     */
+    fun MutableMap<String, String?>.putWebFilterUrls(root: String, urls: Set<String>) {
+        val hashSet = urls.map { it.sha256ShortHash() }.toSet()
+        urls.forEach { url ->
+            val h = url.sha256ShortHash()
+            put("$root/$h", url)
+        }
+        // Tombstone any previously stored hash that is no longer in the new set.
+        state.children(root).keys
+            .filter { it !in hashSet }
+            .forEach { gone -> put("$root/$gone", null) }
+    }
+
+    /** Return the URLs currently stored under *root* (hashed path segments).
+     */
+    fun getWebFilterUrls(root: String): List<String> = state.children(root).values.filter { it != null }.toList()
+
     companion object {
         const val PRESENT = "1"
     }
