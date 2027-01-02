@@ -75,7 +75,11 @@ data class SyncSettings(
  * The signing key underneath [SyncSettings.deviceId] is stronger still: it is
  * generated non-exportable inside the keystore and cannot leave the phone at all.
  */
-class SyncConfigStore(context: Context) {
+class SyncConfigStore(
+    context: Context,
+    private val vaultSeal: (String) -> String? = SecretVault::seal,
+    private val vaultOpen: (String) -> String? = SecretVault::open,
+) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
@@ -113,7 +117,7 @@ class SyncConfigStore(context: Context) {
      * server with the wrong backend — the token is the unit a family is described
      * in, and it either parses as a whole or not at all.
      */
-    fun join(token: FamilyToken, passphrase: String) {
+    fun join(token: FamilyToken, passphrase: String): Boolean =
         save(
             enabled = true,
             transport = token.kind,
@@ -121,7 +125,6 @@ class SyncConfigStore(context: Context) {
             topic = token.topic,
             passphrase = passphrase,
         )
-    }
 
     /**
      * Moves the family to a different address, keeping its identity.
@@ -148,25 +151,37 @@ class SyncConfigStore(context: Context) {
         serverUrl: String,
         topic: String,
         passphrase: String,
-    ) {
+    ): Boolean {
+        // Stage and verify the sealed passphrase BEFORE touching prefs, so a
+        // keystore refusal writes nothing at all — never a new topic without its
+        // passphrase, and never a passphrase under the wrong topic. Topic and
+        // sealed passphrase live in this one file and commit in one atomic edit.
+        val stagedSealed: String? = if (passphrase.isNotBlank()) {
+            val sealed = vaultSeal(passphrase) ?: return false
+            if (vaultOpen(sealed) != passphrase) return false
+            sealed
+        } else {
+            null
+        }
+
         val trimmedTopic = topic.trim()
         val topicChanged = prefs.getString(KEY_TOPIC, null).orEmpty() != trimmedTopic
-        prefs.edit {
+        prefs.edit(commit = true) {
             putBoolean(KEY_ENABLED, enabled)
             putString(KEY_TRANSPORT, transport.name)
             putString(KEY_SERVER, serverUrl.trim().trimEnd('/').ifBlank { DEFAULT_SERVER })
             putString(KEY_TOPIC, trimmedTopic)
+            if (stagedSealed != null) {
+                putString(KEY_PASSPHRASE_SEALED, stagedSealed)
+                remove(KEY_PASSPHRASE_LEGACY)
+            }
             if (topicChanged) {
-                // Replay memory belongs to the family on this topic. Carrying a
-                // future floor from a previous topic can refuse the new family's
-                // messages as TOO_OLD indefinitely.
                 remove(KEY_SEEN)
                 remove(KEY_REPLAY_FLOOR)
             }
         }
-        // Only overwrite when something was actually typed, so reopening the
-        // screen and saving does not wipe a stored passphrase.
-        if (passphrase.isNotBlank()) storePassphrase(passphrase)
+        if (stagedSealed != null) cachedPassphrase = stagedSealed to passphrase
+        return true
     }
 
     /**
@@ -190,19 +205,22 @@ class SyncConfigStore(context: Context) {
      */
     private fun passphrase(): String {
         prefs.getString(KEY_PASSPHRASE_LEGACY, null)?.takeIf(String::isNotBlank)?.let { legacy ->
+            // Only remove legacy plaintext on a successful seal (storePassphrase
+            // removes it only when commit succeeds); on failure keep it so this
+            // read still works and the next read can retry migration.
             storePassphrase(legacy)
-            prefs.edit { remove(KEY_PASSPHRASE_LEGACY) }
             return legacy
         }
         val sealed = prefs.getString(KEY_PASSPHRASE_SEALED, null) ?: return ""
 
         // Cached against the sealed text, so a passphrase changed on another
         // screen is picked up while an unchanged one costs no keystore call.
-        // The plain value lives no longer than the process, and only ever in a
-        // process that could decrypt it again anyway.
+        // Only successful opens are cached: a transient open() null is never
+        // cached as an empty passphrase for the rest of the process.
         cachedPassphrase?.let { (forSealed, plain) -> if (forSealed == sealed) return plain }
 
-        val plain = SecretVault.open(sealed).orEmpty()
+        val plain = vaultOpen(sealed) ?: return ""
+        if (plain.isEmpty()) return ""
         cachedPassphrase = sealed to plain
         return plain
     }
@@ -215,13 +233,17 @@ class SyncConfigStore(context: Context) {
      * to plain text would silently undo the whole point of this; the family sees
      * sync as unconfigured and types it again.
      */
-    private fun storePassphrase(value: String) {
-        val sealed = SecretVault.seal(value)
-        prefs.edit {
-            if (sealed == null) remove(KEY_PASSPHRASE_SEALED) else putString(KEY_PASSPHRASE_SEALED, sealed)
+    internal fun storePassphrase(value: String): Boolean {
+        val sealed = vaultSeal(value) ?: return false
+        if (vaultOpen(sealed) != value) return false
+        // Never remove an existing working sealed passphrase on a refused seal:
+        // write the new sealed blob only when it is non-null and verified.
+        prefs.edit(commit = true) {
+            putString(KEY_PASSPHRASE_SEALED, sealed)
             remove(KEY_PASSPHRASE_LEGACY)
         }
-        cachedPassphrase = sealed?.let { it to value }
+        cachedPassphrase = sealed to value
+        return true
     }
 
     /**

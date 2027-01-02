@@ -35,12 +35,14 @@ class JoinFamilyOfferButtonTest {
         RoleStore(context).choose(DeviceRole.CHILD)
         PinLock(context).set("123456")
         ParentSession.lock()
-        SyncConfigStore(context).join(
-            FamilyToken(TransportKind.NTFY, "https://ntfy.sh", "join-offer-test"),
-            "secret",
-        )
         context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE)
-            .edit { putString(SyncConfigStore.KEY_PASSPHRASE_SEALED, "sealed-secret") }
+            .edit {
+                putBoolean(SyncConfigStore.KEY_ENABLED, true)
+                putString(SyncConfigStore.KEY_TRANSPORT, TransportKind.NTFY.name)
+                putString(SyncConfigStore.KEY_SERVER, "https://ntfy.sh")
+                putString(SyncConfigStore.KEY_TOPIC, "join-offer-test")
+                putString(SyncConfigStore.KEY_PASSPHRASE_SEALED, "sealed-secret")
+            }
         val cached = SyncConfigStore::class.java.getDeclaredField("cachedPassphrase")
         cached.isAccessible = true
         cached.set(null, "sealed-secret" to "secret")

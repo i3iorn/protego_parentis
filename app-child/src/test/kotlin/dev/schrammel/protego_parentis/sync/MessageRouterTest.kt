@@ -1,5 +1,6 @@
 package dev.schrammel.protego_parentis.sync
 
+import android.content.Context
 import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.diagnostics.DiagnosticEvent
@@ -71,6 +72,7 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_USED
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_VOUCHED_ID
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_VOUCHED_KEY
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_VOUCHED_ROLE
+import androidx.core.content.edit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -821,10 +823,12 @@ class MessageRouterTest {
                 SyncMessageType.FAMILY_DISBANDED, parentSenderId, SyncRole.PARENT,
                 expectApplied = true,
                 prepare = {
-                    SyncConfigStore(context).join(
-                        FamilyToken(TransportKind.NTFY, "https://ntfy.example.org", "router-topic"),
-                        "a-long-enough-passphrase",
-                    )
+                    context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE).edit {
+                        putBoolean(SyncConfigStore.KEY_ENABLED, true)
+                        putString(SyncConfigStore.KEY_TRANSPORT, TransportKind.NTFY.name)
+                        putString(SyncConfigStore.KEY_SERVER, "https://ntfy.example.org")
+                        putString(SyncConfigStore.KEY_TOPIC, "router-topic")
+                    }
                 },
                 verify = {
                     assertEquals(

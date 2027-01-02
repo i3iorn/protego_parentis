@@ -249,6 +249,25 @@ class FamilyRestoreTest {
     }
 
     @Test
+    fun `a refused join result rolls back partial writes even without an exception`() {
+        val base = FakeEffects(mutableMapOf<String, Any?>("topic" to "old-topic", "passphrase" to "old pass"))
+        val effects = object : FamilyRestore.Effects by base {
+            override fun joinFamilyChecked(token: FamilyToken, passphrase: String): Boolean {
+                base.joinFamily(token, passphrase)
+                return false
+            }
+        }
+        val before = LinkedHashMap(base.state)
+
+        val outcome = FamilyRestore(effects).apply(export())
+
+        assertEquals(FamilyRestore.Outcome.ROLLED_BACK, outcome)
+        assertEquals(before, base.state)
+        assertEquals(0, base.announcedCount)
+        assertEquals(0, base.startedRealtimeCount)
+    }
+
+    @Test
     fun `refused relay credential sealing rolls back the join and reports failure`() {
         val effects = FakeEffects()
         effects.state["relayToken"] = "old-token"

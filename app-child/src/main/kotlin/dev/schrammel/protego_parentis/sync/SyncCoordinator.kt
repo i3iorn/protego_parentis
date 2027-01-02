@@ -69,7 +69,7 @@ class SyncCoordinator(context: Context, signer: Signer = KeystoreSigner()) {
     fun settings(): SyncSettings = publisher.settings()
 
     /** Joins the family described by [token]. */
-    fun join(token: FamilyToken, passphrase: String) = publisher.join(token, passphrase)
+    fun join(token: FamilyToken, passphrase: String): Boolean = publisher.join(token, passphrase)
 
     /** Leaves, keeping nothing behind that could reconnect or decrypt on its own. */
     fun leave() {

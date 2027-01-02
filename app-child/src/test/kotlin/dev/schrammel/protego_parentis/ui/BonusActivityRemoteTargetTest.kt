@@ -36,12 +36,15 @@ class BonusActivityRemoteTargetTest {
         RosterStore(context).enrol(
             Vouch(id = DeviceId("A"), name = "Alice", role = SyncRole.CHILD, publicKey = "key"),
         )
-        SyncConfigStore(context).join(
-            FamilyToken(TransportKind.NTFY, "https://ntfy.sh", "bonus-target-test"),
-            "secret",
-        )
+        // Seed config directly: join refuses to store unsealable passphrases under Robolectric.
         context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE)
-            .edit { putString(SyncConfigStore.KEY_PASSPHRASE_SEALED, "sealed-secret") }
+            .edit {
+                putBoolean(SyncConfigStore.KEY_ENABLED, true)
+                putString(SyncConfigStore.KEY_TRANSPORT, TransportKind.NTFY.name)
+                putString(SyncConfigStore.KEY_SERVER, "https://ntfy.sh")
+                putString(SyncConfigStore.KEY_TOPIC, "bonus-target-test")
+                putString(SyncConfigStore.KEY_PASSPHRASE_SEALED, "sealed-secret")
+            }
         val cached = SyncConfigStore::class.java.getDeclaredField("cachedPassphrase")
         cached.isAccessible = true
         cached.set(null, "sealed-secret" to "secret")

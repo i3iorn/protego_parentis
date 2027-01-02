@@ -692,7 +692,12 @@ class JoinFamilyActivity : ParentGatedActivity() {
         }
 
         formError.visibility = View.GONE
-        sync.join(token, passphrase)
+        if (!sync.join(token, passphrase)) {
+            // A refused seal leaves config untouched (SyncConfigStore stages
+            // before committing); never toast join_done or announce on a half-join.
+            showFormError(getString(R.string.join_no_keystore))
+            return
+        }
         // A fresh family gets fresh health counters. Without this the failure
         // tallies and alert flags left over from the previous family would
         // carry into the new one, suppressing alerts about a relay that has

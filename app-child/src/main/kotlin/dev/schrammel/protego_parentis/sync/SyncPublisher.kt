@@ -97,9 +97,10 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     fun settings(): SyncSettings = config.load()
 
     /** Joins the family described by [token]. */
-    fun join(token: FamilyToken, passphrase: String) {
-        config.join(token, passphrase)
+    fun join(token: FamilyToken, passphrase: String): Boolean {
+        if (!config.join(token, passphrase)) return false
         config.announceSoon()
+        return true
     }
 
     /** Leaves, keeping nothing behind that could reconnect or decrypt on its own. */
