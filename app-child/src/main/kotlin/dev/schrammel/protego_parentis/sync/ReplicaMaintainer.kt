@@ -215,18 +215,32 @@ internal class ReplicaMaintainer(
         val sections = StateShards.sectionsOf(applied.map { it.path })
 
         if (ReplicationRules.POLICY in sections && roles.roleOrChild == DeviceRole.CHILD) {
-            policy.pullIntoLocalPolicy()
-            policy.pullSchedulesIntoLocal()
-            policy.pullContextRulesIntoLocal()
-            policy.pullPlaceRefsIntoLocal()
-            policy.pullAutoApprovalsIntoLocal()
-            AppRegistry.ruleMutationSink.rulesChanged()
-            // A child's own local edit never reaches here: LocalPolicyRuleStore
-            // (and its schedule/context-rule/place/auto-approval equivalents)
-            // write straight to disk with no op pushed, so this branch only
-            // ever runs for a change that genuinely came from somewhere else —
-            // a parent's phone, editing remotely.
-            notifier.notifyRuleChanged()
+            // Only this phone's own policy subtree may change this phone's local
+            // rules (#471): sibling-child ops, unrelated policy keys, and batch
+            // fragments only touch the records/paths they actually changed.
+            val selfId = dev.schrammel.protego_parentis.security.LocalDeviceId.current()?.let(::DeviceId)
+            val ownPrefix = selfId?.let { "${ReplicationRules.POLICY}/${it.value}/" }
+            val ownPaths = if (ownPrefix != null) {
+                applied.map { it.path }.filter { it.startsWith(ownPrefix) }.toSet()
+            } else {
+                emptySet()
+            }
+            if (selfId != null && ownPaths.isNotEmpty()) {
+                val snapshotChanged = policy.pullIntoLocalPolicyForPaths(selfId, ownPaths)
+                val listsChanged = listOf(
+                    policy.pullSchedulesIntoLocal(selfId, ownPaths),
+                    policy.pullContextRulesIntoLocal(selfId, ownPaths),
+                    policy.pullPlaceRefsIntoLocal(selfId, ownPaths),
+                    policy.pullAutoApprovalsIntoLocal(selfId, ownPaths),
+                ).any { it }
+                if (listsChanged && !snapshotChanged) {
+                    // snapshotChanged already kicked inside applyFromReplica.
+                    AppRegistry.ruleMutationSink.rulesChanged()
+                }
+                if (snapshotChanged || listsChanged) {
+                    notifier.notifyRuleChanged()
+                }
+            }
         }
         // Additive only, and never for the managed phone: see the doc comment
         // on pullIntoRoster for why trust must fail closed here.

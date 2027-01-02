@@ -52,25 +52,26 @@ internal class ScheduleReplication(context: Context) {
         val id = childId ?: return emptyList()
         val root = "${ReplicationRules.POLICY}/${id.value}/$PATH_SCHEDULES"
         return state.idsUnder(root).mapNotNull { scheduleId ->
-            val scheduleRoot = "$root/$scheduleId"
-            val fields = state.children(scheduleRoot)
-            if (FIELD_SCHEDULE_DELETED in fields) return@mapNotNull null
-
-            StoredSchedule(
-                id = scheduleId,
-                name = fields[FIELD_SCHEDULE_NAME] ?: return@mapNotNull null,
-                days = records.members("$scheduleRoot/$FIELD_SCHEDULE_DAYS").mapNotNull(String::toIntOrNull).toSet(),
-                startMinuteOfDay = fields[FIELD_SCHEDULE_START]?.toIntOrNull() ?: return@mapNotNull null,
-                endMinuteOfDay = fields[FIELD_SCHEDULE_END]?.toIntOrNull() ?: return@mapNotNull null,
-                packages = records.members("$scheduleRoot/$FIELD_SCHEDULE_PACKAGES"),
-                mode = enumOrNull<ScheduleBlock.Mode>(fields[FIELD_SCHEDULE_MODE])
-                    ?: ScheduleBlock.Mode.EXCLUSIVE,
-                enabled = fields[FIELD_SCHEDULE_ENABLED]?.toBooleanStrictOrNull() ?: true,
-                kind = enumOrNull<ScheduleBlock.Kind>(fields[FIELD_SCHEDULE_KIND])
-                    ?: ScheduleBlock.Kind.CUSTOM,
-                parityAnchorEpochDay = fields[FIELD_SCHEDULE_PARITY_ANCHOR]?.toLongOrNull(),
-            ).takeIf { it.isComplete }
+            decodeSchedule(scheduleId, "$root/$scheduleId", state.children("$root/$scheduleId"))
         }
+    }
+
+    private fun decodeSchedule(scheduleId: String, scheduleRoot: String, fields: Map<String, String>): StoredSchedule? {
+        if (FIELD_SCHEDULE_DELETED in fields) return null
+        return StoredSchedule(
+            id = scheduleId,
+            name = fields[FIELD_SCHEDULE_NAME] ?: return null,
+            days = records.members("$scheduleRoot/$FIELD_SCHEDULE_DAYS").mapNotNull(String::toIntOrNull).toSet(),
+            startMinuteOfDay = fields[FIELD_SCHEDULE_START]?.toIntOrNull() ?: return null,
+            endMinuteOfDay = fields[FIELD_SCHEDULE_END]?.toIntOrNull() ?: return null,
+            packages = records.members("$scheduleRoot/$FIELD_SCHEDULE_PACKAGES"),
+            mode = enumOrNull<ScheduleBlock.Mode>(fields[FIELD_SCHEDULE_MODE])
+                ?: ScheduleBlock.Mode.EXCLUSIVE,
+            enabled = fields[FIELD_SCHEDULE_ENABLED]?.toBooleanStrictOrNull() ?: true,
+            kind = enumOrNull<ScheduleBlock.Kind>(fields[FIELD_SCHEDULE_KIND])
+                ?: ScheduleBlock.Kind.CUSTOM,
+            parityAnchorEpochDay = fields[FIELD_SCHEDULE_PARITY_ANCHOR]?.toLongOrNull(),
+        ).takeIf { it.isComplete }
     }
 
     /**
@@ -99,8 +100,36 @@ internal class ScheduleReplication(context: Context) {
      * gone or unfinished until the rest catches up, exactly as a policy
      * field briefly reads as its default during the same window.
      */
-    fun pullSchedulesIntoLocal(childId: DeviceId?) {
-        store.schedules = readSchedules(childId)
+    fun pullSchedulesIntoLocal(childId: DeviceId?, changedPaths: Set<String>? = null): Boolean {
+        val id = childId ?: return false
+        val root = "${ReplicationRules.POLICY}/${id.value}/$PATH_SCHEDULES"
+        val ids = affectedRecordIdsFor(state, root, changedPaths)
+        if (ids.isEmpty()) return false
+
+        val current = store.schedules
+        val byId = current.associateBy { it.id }.toMutableMap()
+        var changed = false
+        ids.sorted().forEach { scheduleId ->
+            val fields = state.children("$root/$scheduleId")
+            when {
+                FIELD_SCHEDULE_DELETED in fields -> {
+                    if (byId.remove(scheduleId) != null) changed = true
+                }
+
+                else -> {
+                    val decoded = decodeSchedule(scheduleId, "$root/$scheduleId", fields)
+                    if (decoded != null && byId[scheduleId] != decoded) {
+                        byId[scheduleId] = decoded
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (!changed) return false
+        val existingOrder = current.map { it.id }.filter { it in byId }
+        val newIds = byId.keys.filterNot { it in existingOrder }.sorted()
+        store.schedules = (existingOrder + newIds).map { byId.getValue(it) }
+        return true
     }
 
     /**

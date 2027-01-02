@@ -489,8 +489,10 @@ class PolicyReplication(context: Context) {
         schedules.pushSchedulesFromLocal(childId)
 
     /** As [ScheduleReplication.pullSchedulesIntoLocal]. */
-    fun pullSchedulesIntoLocal(childId: DeviceId? = defaultChildId()) =
-        schedules.pullSchedulesIntoLocal(childId)
+    fun pullSchedulesIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = schedules.pullSchedulesIntoLocal(childId, changedPaths)
 
     /** As [ContextRuleReplication.writeContextRules], for [childId]'s contextual rules. */
     fun writeContextRules(
@@ -508,8 +510,10 @@ class PolicyReplication(context: Context) {
         contextRules.pushContextRulesFromLocal(childId)
 
     /** As [ContextRuleReplication.pullContextRulesIntoLocal]. */
-    fun pullContextRulesIntoLocal(childId: DeviceId? = defaultChildId()) =
-        contextRules.pullContextRulesIntoLocal(childId)
+    fun pullContextRulesIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = contextRules.pullContextRulesIntoLocal(childId, changedPaths)
 
     /** As [PlaceRefReplication.writePlaceRefs], for [childId]'s place list. */
     fun writePlaceRefs(
@@ -527,8 +531,10 @@ class PolicyReplication(context: Context) {
         placeRefs.pushPlaceRefsFromLocal(childId)
 
     /** As [PlaceRefReplication.pullPlaceRefsIntoLocal]. */
-    fun pullPlaceRefsIntoLocal(childId: DeviceId? = defaultChildId()) =
-        placeRefs.pullPlaceRefsIntoLocal(childId)
+    fun pullPlaceRefsIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = placeRefs.pullPlaceRefsIntoLocal(childId, changedPaths)
 
     /** As [AutoApprovalReplication.writeAutoApprovals], for [childId]'s auto-approval rules. */
     fun writeAutoApprovals(
@@ -546,8 +552,10 @@ class PolicyReplication(context: Context) {
         autoApprovals.pushAutoApprovalsFromLocal(childId)
 
     /** As [AutoApprovalReplication.pullAutoApprovalsIntoLocal]. */
-    fun pullAutoApprovalsIntoLocal(childId: DeviceId? = defaultChildId()) =
-        autoApprovals.pullAutoApprovalsIntoLocal(childId)
+    fun pullAutoApprovalsIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = autoApprovals.pullAutoApprovalsIntoLocal(childId, changedPaths)
 
     private fun members(root: String): Set<String> = records.members(root)
 

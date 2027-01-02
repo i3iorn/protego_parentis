@@ -119,9 +119,45 @@ internal class ContextRuleReplication(context: Context) {
     fun pushContextRulesFromLocal(childId: DeviceId?): List<StateOp> =
         writeContextRules(store.rules, childId)
 
-    /** [ScheduleReplication.pullSchedulesIntoLocal]'s equivalent, for contextual rules. */
-    fun pullContextRulesIntoLocal(childId: DeviceId?) {
-        store.rules = readContextRules(childId)
+    /**
+     * Merges replica contextual rules into local storage by record id (#471).
+     *
+     * Never replaces the whole local list from what happens to be decodable right
+     * now: only records named by [changedPaths] (or present in replica when
+     * [changedPaths] is null) are considered. A record whose fields are still
+     * incomplete keeps its current local version; a record is removed only when
+     * its own `deleted` marker is present.
+     */
+    fun pullContextRulesIntoLocal(childId: DeviceId?, changedPaths: Set<String>? = null): Boolean {
+        val id = childId ?: return false
+        val root = "${ReplicationRules.POLICY}/${id.value}/$PATH_CONTEXT_RULES"
+        val ids = affectedRecordIdsFor(state, root, changedPaths)
+        if (ids.isEmpty()) return false
+
+        val current = store.rules
+        val byId = current.associateBy { it.id }.toMutableMap()
+        var changed = false
+        ids.sorted().forEach { ruleId ->
+            val fields = state.children("$root/$ruleId")
+            when {
+                FIELD_RULE_DELETED in fields -> {
+                    if (byId.remove(ruleId) != null) changed = true
+                }
+
+                else -> {
+                    val decoded = runCatching { decodeRule(ruleId, fields) }.getOrNull()
+                    if (decoded != null && byId[ruleId] != decoded) {
+                        byId[ruleId] = decoded
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (!changed) return false
+        val existingOrder = current.map { it.id }.filter { it in byId }
+        val newIds = byId.keys.filterNot { it in existingOrder }.sorted()
+        store.rules = (existingOrder + newIds).map { byId.getValue(it) }
+        return true
     }
 
     /**
