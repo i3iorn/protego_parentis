@@ -16,9 +16,11 @@ import dev.schrammel.protego_parentis.rules.snapshot
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
+import dev.schrammel.protego_parentis.sync.toSyncRole
 import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.StateOp
 import java.time.Instant
+import kotlin.time.Duration.Companion.minutes
 import dev.schrammel.protego_parentis.sync.core.Enrolment
 import dev.schrammel.protego_parentis.sync.core.StateMerge
 import dev.schrammel.protego_parentis.security.LocalDeviceId
@@ -253,7 +255,166 @@ class PolicyReplication(context: Context) {
      * runs.
      */
     fun pullIntoLocalPolicy(childId: DeviceId? = defaultChildId()) {
-        store.applySnapshot(read(childId) ?: return)
+        pullIntoLocalPolicyForPaths(childId, changedPaths = null)
+    }
+
+    /**
+     * Applies replicated policy values to local stores without ever filling
+     * absent registers with defaults (#472).
+     *
+     * - A scalar is written only when its register holds a live value in the
+     *   replica AND (when [changedPaths] is given) that exact path changed.
+     * - A set/map/collection is written only when a path in that subtree changed
+     *   (or replica holds entries there when [changedPaths] is null), so an
+     *   unrelated policy edit never clears another set to `emptyList()`.
+     * - Categories merge per category id; only categories touched by
+     *   [changedPaths] are upserted or tombstone-removed.
+     * - Marks [KEY_PUSHED_VERSION] to the resulting local version so
+     *   [pushFromLocalPolicy] never republishes pulled values back over replica.
+     */
+    internal fun pullIntoLocalPolicyForPaths(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean {
+        val id = childId ?: return false
+        val root = "$POLICY/${id.value}"
+        val entries = state.entries
+
+        fun live(path: String): String? = entries["$root/$path"]?.value
+        fun pathTouched(path: String): Boolean = changedPaths == null || path in changedPaths
+        fun subtreeTouched(path: String): Boolean =
+            if (changedPaths != null) {
+                changedPaths.any { it == path || it.startsWith("$path/") }
+            } else {
+                entries.keys.any { it.startsWith("$path/") }
+            }
+
+        val applied = store.applyFromReplica {
+            live(PATH_DAILY_LIMIT)?.toIntOrNull()?.let { v ->
+                if (pathTouched("$root/$PATH_DAILY_LIMIT")) dailyLimitMinutes = v
+            }
+            live(PATH_INSTALL_POLICY)?.let { v ->
+                if (pathTouched("$root/$PATH_INSTALL_POLICY")) {
+                    installPolicy = runCatching { InstallPolicy.valueOf(v) }.getOrDefault(installPolicy)
+                }
+            }
+            live(PATH_INSTALL_WINDOW)?.toLongOrNull()?.let { v ->
+                if (pathTouched("$root/$PATH_INSTALL_WINDOW")) installWindowUntil = Instant.ofEpochMilli(v)
+            }
+
+            if (subtreeTouched("$root/$PATH_EXEMPT")) exemptPackages = members("$root/$PATH_EXEMPT")
+            if (subtreeTouched("$root/$PATH_BLOCKED")) blockedPackages = members("$root/$PATH_BLOCKED")
+            if (subtreeTouched("$root/$PATH_HIDDEN")) hiddenPackages = members("$root/$PATH_HIDDEN")
+            if (subtreeTouched("$root/$PATH_NETWORK_BLOCKED")) {
+                networkBlockedPackages = members("$root/$PATH_NETWORK_BLOCKED")
+            }
+            if (subtreeTouched("$root/$PATH_APP_LIMITS")) {
+                appLimits = state.children("$root/$PATH_APP_LIMITS")
+                    .mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }
+                    .toMap()
+            }
+
+            val catRoot = "$root/$PATH_CATEGORIES"
+            if (subtreeTouched(catRoot)) {
+                val affectedCatIds: Set<String> = if (changedPaths != null) {
+                    changedPaths.mapNotNull { p ->
+                        if (p.startsWith("$catRoot/")) {
+                            p.removePrefix("$catRoot/").substringBefore('/').takeIf(String::isNotEmpty)
+                        } else {
+                            null
+                        }
+                    }.toSet()
+                } else {
+                    entries.keys.filter { it.startsWith("$catRoot/") }
+                        .map { it.removePrefix("$catRoot/").substringBefore('/') }
+                        .filter(String::isNotEmpty)
+                        .toSet()
+                }
+                val merged = categories.associateBy { it.id }.toMutableMap()
+                affectedCatIds.forEach { catId ->
+                    val cRoot = "$catRoot/$catId"
+                    val name = live("$PATH_CATEGORIES/$catId/name")
+                    val nameTombstoned = entries["$cRoot/name"]?.isTombstone == true
+                    val subtreeKeys = entries.keys.filter { it.startsWith("$cRoot/") }
+                    val allTombstoned = subtreeKeys.isNotEmpty() && subtreeKeys.all { entries[it]?.value == null }
+                    when {
+                        nameTombstoned || allTombstoned -> merged.remove(catId)
+                        name != null -> {
+                            val cat = StoredCategory(
+                                id = catId,
+                                name = name,
+                                limitMinutes = live("$PATH_CATEGORIES/$catId/limitMinutes")?.toIntOrNull() ?: 0,
+                                packages = members("$cRoot/packages"),
+                                subcategories = members("$cRoot/subcategories"),
+                            )
+                            merged[catId] = cat
+                        }
+                        else -> Unit // name missing mid-arrival without tombstone: keep local record
+                    }
+                }
+                val ordered = categories.mapNotNull { c -> merged.remove(c.id) } + merged.values.toList()
+                categories = ordered
+            }
+
+            live(PATH_WEB_PROFILE)?.let { v ->
+                if (pathTouched("$root/$PATH_WEB_PROFILE")) webFilterProfile = DnsProfile.parse(v)
+            }
+            live(PATH_WEB_CUSTOM_HOST)?.let { v ->
+                if (pathTouched("$root/$PATH_WEB_CUSTOM_HOST")) webFilterCustomHost = v
+            }
+
+            val curFilter = browserPolicy
+            val safe = live(PATH_WEB_SAFE_SEARCH)?.toBooleanStrictOrNull()
+            val yt = live(PATH_WEB_YOUTUBE)?.toBooleanStrictOrNull()
+            val inc = live(PATH_WEB_INCOGNITO)?.toBooleanStrictOrNull()
+            val susp = live(PATH_WEB_SUSPEND_BROWSERS)?.toBooleanStrictOrNull()
+            val applySafe = safe != null && pathTouched("$root/$PATH_WEB_SAFE_SEARCH")
+            val applyYt = yt != null && pathTouched("$root/$PATH_WEB_YOUTUBE")
+            val applyInc = inc != null && pathTouched("$root/$PATH_WEB_INCOGNITO")
+            val applySusp = susp != null && pathTouched("$root/$PATH_WEB_SUSPEND_BROWSERS")
+            val urlsBlockedChanged = subtreeTouched("$root/$PATH_WEB_BLOCKED_URLS")
+            val urlsAllowedChanged = subtreeTouched("$root/$PATH_WEB_ALLOWED_URLS")
+            if (applySafe || applyYt || applyInc || applySusp || urlsBlockedChanged || urlsAllowedChanged) {
+                browserPolicy = curFilter.copy(
+                    forceSafeSearch = if (applySafe) safe else curFilter.forceSafeSearch,
+                    restrictYouTube = if (applyYt) yt else curFilter.restrictYouTube,
+                    blockIncognito = if (applyInc) inc else curFilter.blockIncognito,
+                    blockedUrls = if (urlsBlockedChanged) members("$root/$PATH_WEB_BLOCKED_URLS").toList()
+                        else curFilter.blockedUrls,
+                    allowedUrls = if (urlsAllowedChanged) members("$root/$PATH_WEB_ALLOWED_URLS").toList()
+                        else curFilter.allowedUrls,
+                    suspendUnmanagedBrowsers = if (applySusp) susp else curFilter.suspendUnmanagedBrowsers,
+                )
+            }
+            if (subtreeTouched("$root/$PATH_WEB_COUNT_VISITS")) {
+                live(PATH_WEB_COUNT_VISITS)?.toBooleanStrictOrNull()?.let { webFilterCountVisits = it }
+            }
+
+            val curGoal = goal
+            val gEn = live(PATH_GOAL_ENABLED)?.toBooleanStrictOrNull()
+            val gMin = live(PATH_GOAL_MAX_MINUTES)?.toIntOrNull()
+            val gPrize = live(PATH_GOAL_PRIZE)
+            val applyGEn = gEn != null && pathTouched("$root/$PATH_GOAL_ENABLED")
+            val applyGMin = gMin != null && pathTouched("$root/$PATH_GOAL_MAX_MINUTES")
+            val applyGPrize = gPrize != null && pathTouched("$root/$PATH_GOAL_PRIZE")
+            if (applyGEn || applyGMin || applyGPrize) {
+                goal = curGoal.copy(
+                    enabled = if (applyGEn) gEn else curGoal.enabled,
+                    maxUsage = (if (applyGMin) gMin else curGoal.maxUsage.inWholeMinutes.toInt()).minutes,
+                    prize = if (applyGPrize) gPrize else curGoal.prize,
+                )
+            }
+
+            if (subtreeTouched("$root/$PATH_DISABLED_FEATURES")) {
+                disabledFeatures = members("$root/$PATH_DISABLED_FEATURES")
+                    .mapNotNull { dev.schrammel.protego_parentis.enumOrNull<dev.schrammel.protego_parentis.rules.Feature>(it) }
+                    .toSet()
+            }
+        }
+
+        // Pulled values came FROM replica — never queue them back as local edits.
+        prefs.edit(commit = true) { putLong(KEY_PUSHED_VERSION, store.version) }
+        return applied
     }
 
     /**
@@ -329,8 +490,10 @@ class PolicyReplication(context: Context) {
         schedules.pushSchedulesFromLocal(childId)
 
     /** As [ScheduleReplication.pullSchedulesIntoLocal]. */
-    fun pullSchedulesIntoLocal(childId: DeviceId? = defaultChildId()) =
-        schedules.pullSchedulesIntoLocal(childId)
+    fun pullSchedulesIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = schedules.pullSchedulesIntoLocal(childId, changedPaths)
 
     /** As [ContextRuleReplication.writeContextRules], for [childId]'s contextual rules. */
     fun writeContextRules(
@@ -348,8 +511,10 @@ class PolicyReplication(context: Context) {
         contextRules.pushContextRulesFromLocal(childId)
 
     /** As [ContextRuleReplication.pullContextRulesIntoLocal]. */
-    fun pullContextRulesIntoLocal(childId: DeviceId? = defaultChildId()) =
-        contextRules.pullContextRulesIntoLocal(childId)
+    fun pullContextRulesIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = contextRules.pullContextRulesIntoLocal(childId, changedPaths)
 
     /** As [PlaceRefReplication.writePlaceRefs], for [childId]'s place list. */
     fun writePlaceRefs(
@@ -367,8 +532,10 @@ class PolicyReplication(context: Context) {
         placeRefs.pushPlaceRefsFromLocal(childId)
 
     /** As [PlaceRefReplication.pullPlaceRefsIntoLocal]. */
-    fun pullPlaceRefsIntoLocal(childId: DeviceId? = defaultChildId()) =
-        placeRefs.pullPlaceRefsIntoLocal(childId)
+    fun pullPlaceRefsIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = placeRefs.pullPlaceRefsIntoLocal(childId, changedPaths)
 
     /** As [AutoApprovalReplication.writeAutoApprovals], for [childId]'s auto-approval rules. */
     fun writeAutoApprovals(
@@ -386,8 +553,10 @@ class PolicyReplication(context: Context) {
         autoApprovals.pushAutoApprovalsFromLocal(childId)
 
     /** As [AutoApprovalReplication.pullAutoApprovalsIntoLocal]. */
-    fun pullAutoApprovalsIntoLocal(childId: DeviceId? = defaultChildId()) =
-        autoApprovals.pullAutoApprovalsIntoLocal(childId)
+    fun pullAutoApprovalsIntoLocal(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean = autoApprovals.pullAutoApprovalsIntoLocal(childId, changedPaths)
 
     private fun members(root: String): Set<String> = records.members(root)
 
@@ -449,6 +618,58 @@ class PolicyReplication(context: Context) {
 
             putMembers("$root/$PATH_DISABLED_FEATURES", snapshot.disabledFeatures)
         }
+    }
+
+    /**
+     * Writes only the given web-filter fields into [childId]'s replicated policy
+     * (#519), never flattening untouched local defaults over a child's real
+     * settings and never touching this phone's own stores. Returns false when
+     * this phone lacks an identity or may not write those paths.
+     */
+    fun patchWebFilter(
+        childId: DeviceId,
+        profile: DnsProfile? = null,
+        customHost: String? = null,
+        safeSearch: Boolean? = null,
+        youtube: Boolean? = null,
+        incognito: Boolean? = null,
+        suspendBrowsers: Boolean? = null,
+    ): Boolean {
+        val fields = buildMap<String, String> {
+            profile?.let { put(PATH_WEB_PROFILE, it.name) }
+            customHost?.let { put(PATH_WEB_CUSTOM_HOST, it) }
+            safeSearch?.let { put(PATH_WEB_SAFE_SEARCH, it.toString()) }
+            youtube?.let { put(PATH_WEB_YOUTUBE, it.toString()) }
+            incognito?.let { put(PATH_WEB_INCOGNITO, it.toString()) }
+            suspendBrowsers?.let { put(PATH_WEB_SUSPEND_BROWSERS, it.toString()) }
+        }
+        return writePartialFields(childId, fields)
+    }
+
+    /** As [patchWebFilter], for the daily goal fields only. */
+    fun patchGoal(
+        childId: DeviceId,
+        enabled: Boolean? = null,
+        maxMinutes: Int? = null,
+        prize: String? = null,
+    ): Boolean {
+        val fields = buildMap<String, String> {
+            enabled?.let { put(PATH_GOAL_ENABLED, it.toString()) }
+            maxMinutes?.let { put(PATH_GOAL_MAX_MINUTES, it.toString()) }
+            prize?.let { put(PATH_GOAL_PRIZE, it) }
+        }
+        return writePartialFields(childId, fields)
+    }
+
+    private fun writePartialFields(childId: DeviceId, fields: Map<String, String>): Boolean {
+        if (fields.isEmpty()) return true
+        val origin = LocalDeviceId.current() ?: return false
+        val role = RoleStore(appContext).roleOrChild.toSyncRole()
+        val root = "${ReplicationRules.POLICY}/${childId.value}"
+        val prefixed = fields.mapKeys { (suffix, _) -> "$root/$suffix" }
+        if (prefixed.keys.any { !ReplicationRules.mayWrite(role, it, DeviceId(origin)) }) return false
+        state.writeAll(prefixed, origin, role)
+        return true
     }
 
     private companion object {

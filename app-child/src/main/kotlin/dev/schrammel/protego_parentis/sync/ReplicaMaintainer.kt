@@ -120,7 +120,7 @@ internal class ReplicaMaintainer(
         }
 
         val applied = state.receive(allowed)
-        if (applied.isNotEmpty()) onStateChanged(applied)
+        if (applied.isNotEmpty()) onStateChanged(applied, senderId)
         return applied.isNotEmpty()
     }
 
@@ -211,22 +211,36 @@ internal class ReplicaMaintainer(
      * message or another device's telemetry arriving should not cost a policy
      * re-evaluation on the managed phone.
      */
-    private fun onStateChanged(applied: List<StateOp>) {
+    private fun onStateChanged(applied: List<StateOp>, senderId: DeviceId? = null) {
         val sections = StateShards.sectionsOf(applied.map { it.path })
 
         if (ReplicationRules.POLICY in sections && roles.roleOrChild == DeviceRole.CHILD) {
-            policy.pullIntoLocalPolicy()
-            policy.pullSchedulesIntoLocal()
-            policy.pullContextRulesIntoLocal()
-            policy.pullPlaceRefsIntoLocal()
-            policy.pullAutoApprovalsIntoLocal()
-            AppRegistry.ruleMutationSink.rulesChanged()
-            // A child's own local edit never reaches here: LocalPolicyRuleStore
-            // (and its schedule/context-rule/place/auto-approval equivalents)
-            // write straight to disk with no op pushed, so this branch only
-            // ever runs for a change that genuinely came from somewhere else —
-            // a parent's phone, editing remotely.
-            notifier.notifyRuleChanged()
+            // Only this phone's own policy subtree may change this phone's local
+            // rules (#471): sibling-child ops, unrelated policy keys, and batch
+            // fragments only touch the records/paths they actually changed.
+            val selfId = dev.schrammel.protego_parentis.security.LocalDeviceId.current()?.let(::DeviceId)
+            val ownPrefix = selfId?.let { "${ReplicationRules.POLICY}/${it.value}/" }
+            val ownPaths = if (ownPrefix != null) {
+                applied.map { it.path }.filter { it.startsWith(ownPrefix) }.toSet()
+            } else {
+                emptySet()
+            }
+            if (selfId != null && ownPaths.isNotEmpty()) {
+                val snapshotChanged = policy.pullIntoLocalPolicyForPaths(selfId, ownPaths)
+                val listsChanged = listOf(
+                    policy.pullSchedulesIntoLocal(selfId, ownPaths),
+                    policy.pullContextRulesIntoLocal(selfId, ownPaths),
+                    policy.pullPlaceRefsIntoLocal(selfId, ownPaths),
+                    policy.pullAutoApprovalsIntoLocal(selfId, ownPaths),
+                ).any { it }
+                if (listsChanged && !snapshotChanged) {
+                    // snapshotChanged already kicked inside applyFromReplica.
+                    AppRegistry.ruleMutationSink.rulesChanged()
+                }
+                if (snapshotChanged || listsChanged) {
+                    notifier.notifyRuleChanged()
+                }
+            }
         }
         // Additive only, and never for the managed phone: see the doc comment
         // on pullIntoRoster for why trust must fail closed here.
@@ -237,14 +251,19 @@ internal class ReplicaMaintainer(
         if (ReplicationRules.CHAT in sections) {
             chat.announceNewChat(applied)
         }
-        if (ReplicationRules.REQUESTS in sections && roles.roleOrChild == DeviceRole.CHILD) {
-            requestSync.applyAnsweredRequests()
+        if (ReplicationRules.REQUESTS in sections) {
+            if (roles.roleOrChild == DeviceRole.CHILD) {
+                requestSync.applyAnsweredRequests()
+            } else if (roles.roleOrChild == DeviceRole.PARENT) {
+                ReplicaRequestNotifier(appContext).onStateApplied(applied)
+            }
         }
         // "As of" on a parent's dashboard means "when I last heard", and this is
         // that moment. Recorded here rather than derived from the ops, which
         // carry a logical clock and no wall-clock time at all.
         if (ReplicationRules.TELEMETRY in sections && roles.roleOrChild == DeviceRole.PARENT) {
-            telemetry.markSummaryHeard(applied)
+            TelemetryReplication(appContext).noteInboundTelemetry(applied)
+            telemetry.markSummaryHeard(applied, senderId?.value)
         }
     }
 

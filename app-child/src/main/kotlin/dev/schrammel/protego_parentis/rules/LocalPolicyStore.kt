@@ -502,6 +502,51 @@ class LocalPolicyStore(context: Context) {
         }
     }
 
+    /**
+     * Applies values pulled from the family replica without treating them as a
+     * local user edit: runs [block] as one commit, bumps [version] and kicks
+     * enforcement ONLY if stored values actually changed, and leaves push-dirty
+     * bookkeeping to the replication layer (#472).
+     */
+    fun applyFromReplica(block: LocalPolicyStore.() -> Unit): Boolean = synchronized(prefs) {
+        val before = replicaValueSnapshot()
+        val editor = prefs.edit()
+        batchEditor = editor
+        try {
+            this.apply(block)
+            editor.apply()
+        } finally {
+            batchEditor = null
+        }
+        val after = replicaValueSnapshot()
+        if (after == before) return@synchronized false
+        prefs.edit(commit = true) {
+            putLong(KEY_VERSION, prefs.getLong(KEY_VERSION, INITIAL_VERSION) + 1L)
+        }
+        notifyRulesChanged()
+        true
+    }
+
+    private fun replicaValueSnapshot(): List<Any?> = listOf(
+        dailyLimitMinutes,
+        categories,
+        appLimits,
+        exemptPackages,
+        blockedPackages,
+        hiddenPackages,
+        networkBlockedPackages,
+        installPolicy,
+        installWindowUntil,
+        webFilterProfile,
+        webFilterCustomHost,
+        browserPolicy,
+        webFilterCountVisits,
+        goal.enabled,
+        goal.maxUsage,
+        goal.prize,
+        disabledFeatures,
+    )
+
     private fun notifyRulesChanged() {
         runCatching { AppRegistry.ruleMutationSink.rulesChanged() }
             .onFailure { Log.w(TAG, "Could not notify enforcement of a rule change", it) }

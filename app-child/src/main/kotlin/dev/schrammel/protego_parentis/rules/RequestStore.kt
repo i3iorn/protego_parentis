@@ -53,6 +53,15 @@ class RequestStore(context: Context) {
     fun find(id: RequestId, now: Instant): Request? = all(now).firstOrNull { it.id == id }
 
     /**
+     * Non-mutating read of stored state for [id] without running lazy expiry or
+     * persisting `EXPIRED`. Replica decisions decide by `decidedAt` against
+     * `expiresAt` (with grace), never by when delivery happened to happen (#491).
+     */
+    fun findStored(id: RequestId): Request? = synchronized(prefs) {
+        read().firstOrNull { it.id == id }
+    }
+
+    /**
      * Requests belong to the child; they leave with them.
      *
      * Synchronized on [prefs] like every other mutator here: without the lock, a

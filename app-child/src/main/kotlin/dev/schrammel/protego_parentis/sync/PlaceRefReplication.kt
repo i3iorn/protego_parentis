@@ -74,17 +74,30 @@ internal class PlaceRefReplication(context: Context) {
      * creating one, or moving it, still has to happen on whichever device
      * holds its coordinate.
      */
-    fun pullPlaceRefsIntoLocal(childId: DeviceId?) {
-        val id = childId ?: return
+    fun pullPlaceRefsIntoLocal(childId: DeviceId?, changedPaths: Set<String>? = null): Boolean {
+        val id = childId ?: return false
         val root = "${ReplicationRules.POLICY}/${id.value}/$PATH_PLACES"
-        val localById = store.places.associateBy { it.id }
-
-        state.idsUnder(root).forEach { placeId ->
+        val localById = store.places.associateBy { it.id }.toMutableMap()
+        val ids = if (changedPaths != null) {
+            changedPaths.mapNotNull { p ->
+                if (p.startsWith("$root/")) {
+                    p.removePrefix("$root/").substringBefore('/').takeIf(String::isNotEmpty)
+                } else {
+                    null
+                }
+            }.toSet()
+        } else {
+            state.idsUnder(root)
+        }
+        var changed = false
+        ids.sorted().forEach { placeId ->
             val place = localById[PlaceId(placeId)] ?: return@forEach
             val fields = state.children("$root/$placeId")
 
             if (FIELD_PLACE_DELETED in fields) {
                 store.deletePlace(place.id)
+                localById.remove(PlaceId(placeId))
+                changed = true
                 return@forEach
             }
 
@@ -92,8 +105,11 @@ internal class PlaceRefReplication(context: Context) {
             val radius = fields[FIELD_PLACE_RADIUS]?.toIntOrNull() ?: return@forEach
             if (name != place.name || radius != place.radiusMetres) {
                 store.upsertPlace(place.copy(name = name, radiusMetres = radius))
+                localById[place.id] = place.copy(name = name, radiusMetres = radius)
+                changed = true
             }
         }
+        return changed
     }
 
     /**
@@ -109,6 +125,7 @@ internal class PlaceRefReplication(context: Context) {
         val root = "${ReplicationRules.POLICY}/${childId.value}/$PATH_PLACES"
         refs.forEach { ref ->
             val placeRoot = "$root/${ref.id.value}"
+            put("$placeRoot/$FIELD_PLACE_DELETED", null)
             put("$placeRoot/$FIELD_PLACE_NAME", ref.name)
             put("$placeRoot/$FIELD_PLACE_RADIUS", ref.radiusMetres.toString())
         }

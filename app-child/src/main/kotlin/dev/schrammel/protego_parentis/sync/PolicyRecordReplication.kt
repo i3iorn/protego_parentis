@@ -91,3 +91,24 @@ internal class PolicyRecordReplication(context: Context) {
         const val PRESENT = "1"
     }
 }
+
+/** See callers in pull*IntoLocal: affected record ids under [root] for [changedPaths]. */
+internal fun affectedRecordIdsFor(state: ReplicatedStateStore, root: String, changedPaths: Set<String>?): Set<String> {
+    val prefix = "$root/"
+    if (changedPaths != null) {
+        return changedPaths.mapNotNull { p ->
+            if (p.startsWith(prefix)) {
+                p.removePrefix(prefix).substringBefore('/').takeIf(String::isNotEmpty)
+            } else {
+                null
+            }
+        }.toSet()
+    }
+    return state.entries.keys.mapNotNull { path ->
+        if (path.startsWith(prefix)) {
+            path.removePrefix(prefix).substringBefore('/').takeIf(String::isNotEmpty)
+        } else {
+            null
+        }
+    }.toSet()
+}

@@ -48,24 +48,26 @@ internal class AutoApprovalReplication(context: Context) {
         val id = childId ?: return emptyList()
         val root = "${ReplicationRules.POLICY}/${id.value}/$PATH_AUTO_APPROVAL"
         return state.idsUnder(root).mapNotNull { ruleId ->
-            val fields = state.children("$root/$ruleId")
-            if (FIELD_AUTO_DELETED in fields) return@mapNotNull null
-
-            val name = fields[FIELD_AUTO_NAME] ?: return@mapNotNull null
-            val minutes = fields[FIELD_AUTO_MAX_MINUTES]?.toIntOrNull() ?: return@mapNotNull null
-            val count = fields[FIELD_AUTO_MAX_PER_WINDOW]?.toIntOrNull() ?: return@mapNotNull null
-            runCatching {
-                AutoApproval(
-                    id = ruleId,
-                    name = name,
-                    enabled = fields[FIELD_AUTO_ENABLED]?.toBooleanStrictOrNull() ?: true,
-                    maxAmount = minutes.minutes,
-                    maxPerWindow = count,
-                    window = enumOrNull<AutoApprovalWindow>(fields[FIELD_AUTO_WINDOW])
-                        ?: AutoApprovalWindow.WEEK,
-                )
-            }.getOrNull()
+            decodeAutoApproval(ruleId, state.children("$root/$ruleId"))
         }
+    }
+
+    private fun decodeAutoApproval(ruleId: String, fields: Map<String, String>): AutoApproval? {
+        if (FIELD_AUTO_DELETED in fields) return null
+        val name = fields[FIELD_AUTO_NAME] ?: return null
+        val minutes = fields[FIELD_AUTO_MAX_MINUTES]?.toIntOrNull() ?: return null
+        val count = fields[FIELD_AUTO_MAX_PER_WINDOW]?.toIntOrNull() ?: return null
+        return runCatching {
+            AutoApproval(
+                id = ruleId,
+                name = name,
+                enabled = fields[FIELD_AUTO_ENABLED]?.toBooleanStrictOrNull() ?: true,
+                maxAmount = minutes.minutes,
+                maxPerWindow = count,
+                window = enumOrNull<AutoApprovalWindow>(fields[FIELD_AUTO_WINDOW])
+                    ?: AutoApprovalWindow.WEEK,
+            )
+        }.getOrNull()
     }
 
     /**
@@ -77,8 +79,36 @@ internal class AutoApprovalReplication(context: Context) {
         writeAutoApprovals(store.rules, childId)
 
     /** [ContextRuleReplication.pullContextRulesIntoLocal]'s equivalent, for auto-approval rules. */
-    fun pullAutoApprovalsIntoLocal(childId: DeviceId?) {
-        store.rules = readAutoApprovals(childId)
+    fun pullAutoApprovalsIntoLocal(childId: DeviceId?, changedPaths: Set<String>? = null): Boolean {
+        val id = childId ?: return false
+        val root = "${ReplicationRules.POLICY}/${id.value}/$PATH_AUTO_APPROVAL"
+        val ids = affectedRecordIdsFor(state, root, changedPaths)
+        if (ids.isEmpty()) return false
+
+        val current = store.rules
+        val byId = current.associateBy { it.id }.toMutableMap()
+        var changed = false
+        ids.sorted().forEach { ruleId ->
+            val fields = state.children("$root/$ruleId")
+            when {
+                FIELD_AUTO_DELETED in fields -> {
+                    if (byId.remove(ruleId) != null) changed = true
+                }
+
+                else -> {
+                    val decoded = decodeAutoApproval(ruleId, fields)
+                    if (decoded != null && byId[ruleId] != decoded) {
+                        byId[ruleId] = decoded
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (!changed) return false
+        val existingOrder = current.map { it.id }.filter { it in byId }
+        val newIds = byId.keys.filterNot { it in existingOrder }.sorted()
+        store.rules = (existingOrder + newIds).map { byId.getValue(it) }
+        return true
     }
 
     /**
@@ -94,6 +124,7 @@ internal class AutoApprovalReplication(context: Context) {
         val root = "${ReplicationRules.POLICY}/${childId.value}/$PATH_AUTO_APPROVAL"
         rules.forEach { rule ->
             val ruleRoot = "$root/${rule.id}"
+            put("$ruleRoot/$FIELD_AUTO_DELETED", null)
             put("$ruleRoot/$FIELD_AUTO_NAME", rule.name)
             put("$ruleRoot/$FIELD_AUTO_ENABLED", rule.enabled.toString())
             put("$ruleRoot/$FIELD_AUTO_MAX_MINUTES", rule.maxAmount.inWholeMinutes.toString())

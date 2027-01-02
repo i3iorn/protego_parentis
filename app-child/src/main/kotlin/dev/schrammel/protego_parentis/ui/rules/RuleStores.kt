@@ -81,6 +81,13 @@ class LocalPolicyRuleStore(private val context: Context) : PolicyRuleStore, Rule
         // applySnapshot is one LocalPolicyStore transaction, which already
         // kicks enforcement itself.
         store.applySnapshot(snapshot)
+        // Also publish immediately into the replica and flush pending ops, so
+        // a parent editing on this child's phone never has their edit sitting
+        // local-only until a poll end (where an inbound pull used to clobber it
+        // first) (#474).
+        pushOwnRulesToReplicaNow(context) { selfId ->
+            SyncGraph.get(context).applyPolicyEdit(snapshot, selfId)
+        }
         return true
     }
 }
@@ -113,6 +120,20 @@ private fun mayWriteRuleset(context: Context, childId: DeviceId): Boolean {
         "${ReplicationRules.POLICY}/${childId.value}/rules",
         DeviceId(origin),
     )
+}
+
+/** Pushes a child phone's own local edit straight into replica and flushes ops immediately (#474). */
+private fun pushOwnRulesToReplicaNow(context: Context, push: (DeviceId) -> Unit) {
+    if (RoleStore(context).roleOrChild != dev.schrammel.protego_parentis.security.DeviceRole.CHILD) return
+    val selfId = LocalDeviceId.current()?.let(::DeviceId) ?: return
+    try { push(selfId) } catch (_: Exception) { }
+}
+
+private fun pushOwnPlaceRefsNow(context: Context, store: ContextRuleStore) {
+    if (RoleStore(context).roleOrChild != dev.schrammel.protego_parentis.security.DeviceRole.CHILD) return
+    val selfId = LocalDeviceId.current()?.let(::DeviceId) ?: return
+    val refs = store.places.map { PlaceRef(it.id, it.name, it.radiusMetres) }
+    try { SyncGraph.get(context).applyPlaceRefEdit(refs, selfId) } catch (_: Exception) { }
 }
 
 fun policyRuleStore(context: Context, target: RuleScope): PolicyRuleStore =
@@ -154,6 +175,9 @@ class LocalContextRuleRuleStore(private val context: Context) : ContextRuleRuleS
     override fun write(rules: List<ContextRule>): Boolean {
         store.rules = rules
         AppRegistry.ruleMutationSink.rulesChanged()
+        pushOwnRulesToReplicaNow(context) { selfId ->
+            SyncGraph.get(context).applyContextRuleEdit(rules, selfId)
+        }
         return true
     }
 }
@@ -208,6 +232,9 @@ class LocalAutoApprovalRuleStore(private val context: Context) : AutoApprovalRul
         // re-kicks enforcement, and this one's silence meant an auto-approval
         // edit re-applied only whenever some other mutation happened to fire.
         AppRegistry.ruleMutationSink.rulesChanged()
+        pushOwnRulesToReplicaNow(context) { selfId ->
+            SyncGraph.get(context).applyAutoApprovalEdit(rules, selfId)
+        }
         return true
     }
 }
@@ -264,11 +291,15 @@ class LocalPlaceRuleStore(private val context: Context) : PlaceRuleStore, RuleWr
 
     override fun rename(id: PlaceId, name: String) = edit(id) { it.copy(name = name) }
     override fun resize(id: PlaceId, radiusMetres: Int) = edit(id) { it.copy(radiusMetres = radiusMetres) }
-    override fun delete(id: PlaceId) = store.deletePlace(id)
+    override fun delete(id: PlaceId) {
+        store.deletePlace(id)
+        pushOwnPlaceRefsNow(context, store)
+    }
 
     private fun edit(id: PlaceId, change: (Place) -> Place) {
         val place = store.places.firstOrNull { it.id == id } ?: return
         store.upsertPlace(change(place))
+        pushOwnPlaceRefsNow(context, store)
     }
 }
 

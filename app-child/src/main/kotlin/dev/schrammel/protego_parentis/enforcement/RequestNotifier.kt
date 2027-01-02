@@ -53,23 +53,6 @@ class RequestNotifier(context: Context) {
         )
     }
 
-    /** A new request is waiting for an answer. */
-    fun notifyRequestReceived(request: Request) {
-        post(
-            channel = CHANNEL_INCOMING,
-            id = NOTIFICATION_INCOMING,
-            kind = NotificationKind.REQUEST_RECEIVED,
-            title = appContext.getString(R.string.request_notification_title),
-            body = appContext.resources.getQuantityString(
-                R.plurals.request_notification_body,
-                request.amount.inWholeMinutes.toInt(),
-                request.amount.inWholeMinutes.toInt(),
-                request.reason,
-            ),
-            destination = AppRegistry.notificationUx.openRequestInbox(NOTIFICATION_INCOMING),
-        )
-    }
-
     /**
      * The same news, arriving on a parent's own phone over sync.
      *

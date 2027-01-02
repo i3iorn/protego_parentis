@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
 import dev.schrammel.protego_parentis.enumOrNull
@@ -45,11 +46,16 @@ internal class RequestSyncHandler(
         val id = RequestId(message.field(FIELD_REQUEST_ID) ?: return false)
         val note = message.field(FIELD_NOTE)
 
-        return when (message.field(FIELD_STATE)) {
-            RequestState.APPROVED.name -> requests.approve(id, note)
-            RequestState.DENIED.name -> requests.deny(id, note)
+        val changed = when (message.field(FIELD_STATE)) {
+            RequestState.APPROVED.name -> requests.decideFromReplica(id, approved = true, decidedAt = message.sentAt, note = note)
+            RequestState.DENIED.name -> requests.decideFromReplica(id, approved = false, decidedAt = message.sentAt, note = note)
             else -> false
         }
+        // A sync-delivered answer must unblock (or keep blocked) right away,
+        // not sit waiting up to 5 minutes for EnforcementService's next tick
+        // or deep sleep (#489).
+        if (changed) AppRegistry.ruleMutationSink.rulesChanged()
+        return changed
     }
 
     fun settleAutoApproved(message: SyncMessage): Boolean {
@@ -132,13 +138,42 @@ internal class RequestSyncHandler(
      * a second answer — so an approval seen again on the next poll is harmless.
      */
     fun applyAnsweredRequests() {
+        var anyChanged = false
+        val tokens = AppliedRequestDecisions(appContext)
+        val stateStore = ReplicatedStateStore(appContext)
+        val stateRegisters = stateStore.entries
+
         RequestReplication(appContext).all().forEach { replicated ->
             val local = replicated.localId?.let(::RequestId) ?: return@forEach
-            when (replicated.state) {
-                RequestState.APPROVED -> requests.approve(local, replicated.note)
-                RequestState.DENIED -> requests.deny(local, replicated.note)
-                else -> Unit
+            val approved = when (replicated.state) {
+                RequestState.APPROVED -> true
+                RequestState.DENIED -> false
+                else -> return@forEach
             }
+
+            // Order replica decisions by the exact LWW winner stamp on `state` —
+            // the replica's converged decision, never whichever batch arrived
+            // first on this child (#490).
+            val reg = stateRegisters["requests/${replicated.id}/state"]
+            val token = DecisionToken(
+                lamport = reg?.lamport ?: 0L,
+                origin = reg?.origin ?: replicated.by,
+            )
+            val previous = tokens.token(local.value)
+            if (previous != null && token <= previous) return@forEach
+
+            val changed = requests.decideFromReplica(
+                id = local,
+                approved = approved,
+                decidedAt = replicated.decidedAt,
+                note = replicated.note,
+                allowSupersede = true,
+            )
+            tokens.record(local.value, token)
+            if (changed) anyChanged = true
+        }
+        if (anyChanged) {
+            AppRegistry.ruleMutationSink.rulesChanged()
         }
     }
 

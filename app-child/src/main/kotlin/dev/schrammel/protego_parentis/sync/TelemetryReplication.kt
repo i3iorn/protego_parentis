@@ -39,6 +39,7 @@ class TelemetryReplication(context: Context) {
 
     private val appContext = context.applicationContext
     private val state = ReplicatedStateStore(appContext)
+    private val legacyCache = LegacyTelemetryCache(appContext)
 
     /**
      * Records the current picture, writing only what actually moved.
@@ -95,18 +96,29 @@ class TelemetryReplication(context: Context) {
                     put("$legacyRoot$suffix", app.minutes.toString())
                 }
                 val live = apps.take(MAX_APPS).map { key(it.label) }.toSet()
-                state.entries.keys
-                    .filter { existing ->
-                        when {
-                            existing.startsWith(scopedRoot) -> existing.removePrefix(scopedRoot).removeSuffix("/m") !in live
-                            existing.startsWith(legacyRoot) -> existing.removePrefix(legacyRoot).removeSuffix("/m") !in live
-                            else -> false
-                        } && existing.endsWith("/m")
+                state.entries.forEach { (existing, entry) ->
+                    // Only clean our OWN entries: never tombstone a sibling's flat apps
+                    // just because they aren't in this child's top list (#520).
+                    if (entry.origin != origin || entry.value == null) return@forEach
+                    when {
+                        existing.startsWith(scopedRoot) ->
+                            if (existing.endsWith("/m") && existing.removePrefix(scopedRoot).removeSuffix("/m") !in live) {
+                                put(existing, null)
+                            }
+                        existing.startsWith(legacyRoot) ->
+                            if (existing.endsWith("/m") && existing.removePrefix(legacyRoot).removeSuffix("/m") !in live) {
+                                put(existing, null)
+                            }
                     }
-                    .forEach { existing -> put(existing, null) }
+                }
             }
         }
-        return state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
+        // Snapshot any legacy flat values already held for their own children BEFORE
+        // this report's flat mirror overwrites them (#520).
+        legacyCache.captureCurrentFlatEntries(state.entries)
+        val written = state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
+        legacyCache.applyOps(written)
+        return written
     }
 
     /**
@@ -127,7 +139,15 @@ class TelemetryReplication(context: Context) {
         val values = mutableMapOf<String, String?>()
         putBoth(values, origin, LOCATE_RESULT, outcome.name)
         putBoth(values, origin, LOCATE_AT, at.epochSecond.toString())
-        return state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
+        legacyCache.captureCurrentFlatEntries(state.entries)
+        val written = state.writeAll(values, origin, RoleStore(appContext).roleOrChild.toSyncRole())
+        legacyCache.applyOps(written)
+        return written
+    }
+
+    /** Records inbound applied telemetry ops into this phone's per-child legacy cache (#520). */
+    fun noteInboundTelemetry(applied: List<StateOp>) {
+        legacyCache.applyOps(applied)
     }
 
     /** How the last request for a position turned out, and when. */
@@ -143,14 +163,29 @@ class TelemetryReplication(context: Context) {
     fun topApps(childId: DeviceId? = null): List<AppTime> {
         val entries = state.entries
         val root: String
-        val filtered = if (childId != null && usesScopedPaths(childId.value)) {
-            root = "${scopedPath(childId.value, APPS)}${ReplicationRules.SEPARATOR}"
-            entries.filterKeys { it.startsWith(root) && it.endsWith("/m") }
-        } else {
+        val filtered: List<Pair<String, dev.schrammel.protego_parentis.sync.core.StateEntry>>
+        if (childId == null) {
             root = "${path(APPS)}${ReplicationRules.SEPARATOR}"
-            entries.filter { (key, entry) ->
-                key.startsWith(root) && key.endsWith("/m") &&
-                    (childId == null || entry.origin == childId.value)
+            filtered = entries.filter { (key, entry) -> key.startsWith(root) && key.endsWith("/m") }.toList()
+        } else {
+            val scopedRoot = "${scopedPath(childId.value, APPS)}${ReplicationRules.SEPARATOR}"
+            val scopedKeys = entries.keys.filter { it.startsWith(scopedRoot) && it.endsWith("/m") }
+            if (scopedKeys.isNotEmpty()) {
+                // Per-section preference: only this child's scoped apps keys select
+                // scoped topApps — unrelated scoped fields (locate, used) never
+                // hide this child's legacy flat apps (#520).
+                root = scopedRoot
+                filtered = scopedKeys.mapNotNull { k -> entries[k]?.let { k to it } }
+            } else {
+                root = "${path(APPS)}${ReplicationRules.SEPARATOR}"
+                val cached = legacyCache.topAppsFor(childId.value)
+                if (cached != null) {
+                    return cached
+                }
+                filtered = entries.filter { (key, entry) ->
+                    key.startsWith(root) && key.endsWith("/m") &&
+                        entry.origin == childId.value
+                }.toList()
             }
         }
         return filtered
@@ -176,15 +211,21 @@ class TelemetryReplication(context: Context) {
 
     private fun number(childId: DeviceId?, field: String): Int? = fieldValue(childId, field)?.toIntOrNull()
 
-    private fun fieldValue(childId: DeviceId?, field: String): String? = when {
-        childId == null -> state.value(path(field))
-        usesScopedPaths(childId.value) -> state.value(scopedPath(childId.value, field))
-        else -> state.entries[path(field)]?.takeIf { it.origin == childId.value }?.value
-    }
+    private fun fieldValue(childId: DeviceId?, field: String): String? {
+        if (childId == null) return state.value(path(field))
+        val scoped = state.value(scopedPath(childId.value, field))
+        if (scoped != null) return scoped
 
-    private fun usesScopedPaths(owner: String): Boolean {
-        val prefix = "${ReplicationRules.TELEMETRY}${ReplicationRules.SEPARATOR}$owner${ReplicationRules.SEPARATOR}"
-        return state.entries.keys.any { it.startsWith(prefix) }
+        // Per-field legacy fallback (#520): one scoped key (such as locate) never
+        // cuts off legacy flat fallback for battery/used/etc.
+        val flat = state.entries[path(field)]
+        if (flat != null && flat.origin == childId.value) {
+            return flat.value
+        }
+        // Flat register currently held by a sibling (or tombstoned): fall back to
+        // this child's own last-seen legacy value so sibling reports never blank
+        // or replace this child's card (#520).
+        return legacyCache.flatField(childId.value, field)
     }
 
     private fun putBoth(values: MutableMap<String, String?>, owner: String, field: String, value: String) {

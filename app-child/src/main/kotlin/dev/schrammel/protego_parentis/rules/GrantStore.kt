@@ -40,7 +40,28 @@ class GrantStore(context: Context) {
      * silently dropping it.
      */
     fun add(grant: Grant) = synchronized(prefs) {
-        write(all().filter { it.isActiveAt(grant.grantedAt) } + grant)
+        // At most one grant per source request (#490): adding a grant for a
+        // request replaces any earlier grant from that same request rather than
+        // stacking bonus time on re-approval or racing parents.
+        write(
+            all().filter { g ->
+                g.isActiveAt(grant.grantedAt) &&
+                    (grant.sourceRequestId == null || g.sourceRequestId != grant.sourceRequestId)
+            } + grant,
+        )
+    }
+
+    /**
+     * Revokes grants that came from [requestId] — used when a converged replica
+     * decision changes an approval to a denial (#490). Returns true when a grant
+     * was actually removed.
+     */
+    fun removeForRequest(requestId: RequestId): Boolean = synchronized(prefs) {
+        val existing = all()
+        val kept = existing.filterNot { it.sourceRequestId == requestId }
+        if (kept.size == existing.size) return@synchronized false
+        write(kept)
+        true
     }
 
     fun add(
@@ -85,7 +106,7 @@ class GrantStore(context: Context) {
 
     private fun write(grants: List<Grant>) {
         val array = JSONArray(grants.map(::toJson))
-        prefs.edit { putString(KEY_GRANTS, array.toString()) }
+        prefs.edit(commit = true) { putString(KEY_GRANTS, array.toString()) }
     }
 
     private fun toJson(grant: Grant): JSONObject = JSONObject().apply {

@@ -16,8 +16,14 @@ import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.model.Defaults
 import dev.schrammel.protego_parentis.model.InstallPolicy
-import dev.schrammel.protego_parentis.rules.GoalCoordinator
 import dev.schrammel.protego_parentis.rules.LocalPolicyStore
+import dev.schrammel.protego_parentis.sync.PolicyReplication
+import dev.schrammel.protego_parentis.sync.RosterStore
+import dev.schrammel.protego_parentis.sync.SyncGraph
+import dev.schrammel.protego_parentis.ui.rules.LocalPolicyRuleStore
+import dev.schrammel.protego_parentis.ui.rules.RuleScope
+import dev.schrammel.protego_parentis.ui.rules.RuleTargets
+import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.ui.rules.categoryBudgetMinutes
 import dev.schrammel.protego_parentis.ui.rules.categories
 import dev.schrammel.protego_parentis.ui.rules.contextRuleRuleStore
@@ -89,31 +95,42 @@ class CategoriesActivity : RuleScopedActivity() {
 /** The daily goal and the prize for meeting it. */
 class GoalActivity : ParentGatedActivity() {
 
-    private lateinit var goals: GoalCoordinator
+    private lateinit var policyRules: LocalPolicyRuleStore
+    private lateinit var policyReplica: PolicyReplication
+    private lateinit var target: RuleScope
     private lateinit var column: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        goals = GoalCoordinator(this)
+        target = RuleTargets.resolve(this) ?: return finish()
+        policyRules = LocalPolicyRuleStore(this)
+        policyReplica = PolicyReplication(this)
         column = contentColumn()
         showColumn(column)
     }
 
-    override fun onGatedContentVisible() = render()
+    override fun onGatedContentVisible() {
+        if (::column.isInitialized) render()
+    }
 
     private fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.rules_goal_header)))
+        if (!target.isOwnDevice) {
+            val name = RosterStore(this).children().firstOrNull { it.id == target.childId }?.name
+                ?: target.childId.value
+            column.addView(captionText(getString(R.string.rules_editing_whose, name)))
+        }
         column.addView(captionText(getString(R.string.rules_goal_hint)))
 
-        val existing = goals.goal()
+        val (goalEnabled, goalMinutes, goalPrize) = currentGoalTriple()
+
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = if (existing.enabled) View.VISIBLE else View.GONE
+            visibility = if (goalEnabled) View.VISIBLE else View.GONE
         }
 
-        val startingMinutes = existing.maxUsage.inWholeMinutes.toInt()
-            .takeIf { it > 0 } ?: DEFAULT_GOAL_MINUTES
+        val startingMinutes = goalMinutes.takeIf { it > 0 } ?: DEFAULT_GOAL_MINUTES
         var chosenMinutes = startingMinutes
         val slider = limitSliderBlock(
             initialMinutes = startingMinutes,
@@ -123,25 +140,50 @@ class GoalActivity : ParentGatedActivity() {
         )
         val prize = EditText(this).apply {
             hint = getString(R.string.rules_goal_prize_hint)
-            setText(existing.prize)
+            setText(goalPrize)
+        }
+
+        fun persistGoal(enabled: Boolean, minutes: Int, text: String, onOk: () -> Unit) {
+            if (target.isOwnDevice) {
+                val base = policyRules.read()
+                policyRules.write(
+                    base.copy(goalEnabled = enabled, goalMaxMinutes = minutes, goalPrize = text),
+                )
+                onOk()
+            } else {
+                val ok = policyReplica.patchGoal(
+                    childId = target.childId,
+                    enabled = enabled,
+                    maxMinutes = minutes,
+                    prize = text,
+                )
+                if (!ok) {
+                    toast(R.string.app_limits_save_failed, Toast.LENGTH_LONG)
+                    return
+                }
+                SyncGraph.get(this).publishPendingOps()
+                onOk()
+            }
         }
 
         column.addView(
             CheckBox(this).apply {
                 setText(R.string.rules_goal_enable)
-                isChecked = existing.enabled
+                isChecked = goalEnabled
                 setOnCheckedChangeListener { _, checked ->
                     settings.visibility = if (checked) View.VISIBLE else View.GONE
                     // Switching off applies at once. Switching on waits for a prize,
                     // so a goal is never live with nothing to win.
                     if (!checked) {
-                        goals.saveGoal(false, chosenMinutes, prize.text.toString())
-                        Audit.record(
-                            context = this@GoalActivity,
-                            actor = AuditActor.PARENT,
-                            action = AuditAction.GOAL_CHANGED,
-                            after = Audit.minutes(0),
-                        )
+                        persistGoal(false, chosenMinutes, prize.text.toString()) {
+                            Audit.record(
+                                context = this@GoalActivity,
+                                actor = AuditActor.PARENT,
+                                action = AuditAction.GOAL_CHANGED,
+                                after = Audit.minutes(0),
+                            )
+                            if (!target.isOwnDevice) toast(R.string.context_save_sent_remote)
+                        }
                     }
                 }
             },
@@ -158,33 +200,48 @@ class GoalActivity : ParentGatedActivity() {
                         return@setOnClickListener
                     }
                     val minutes = chosenMinutes
-                    val prizeChanged = text != existing.prize
-                    goals.saveGoal(true, minutes, text)
-                    Audit.record(
-                        context = this@GoalActivity,
-                        actor = AuditActor.PARENT,
-                        action = AuditAction.GOAL_CHANGED,
-                        before = Audit.minutes(startingMinutes),
-                        after = Audit.minutes(minutes),
-                    )
-                    // The prize text itself is never recorded. It is meant to be a
-                    // surprise, and a history that spoils it would not be opened twice.
-                    if (prizeChanged) {
+                    val prizeChanged = text != goalPrize
+                    persistGoal(true, minutes, text) {
                         Audit.record(
                             context = this@GoalActivity,
                             actor = AuditActor.PARENT,
-                            action = AuditAction.GOAL_PRIZE_CHANGED,
+                            action = AuditAction.GOAL_CHANGED,
+                            before = Audit.minutes(startingMinutes),
+                            after = Audit.minutes(minutes),
+                        )
+                        // The prize text itself is never recorded. It is meant to be a
+                        // surprise, and a history that spoils it would not be opened twice.
+                        if (prizeChanged) {
+                            Audit.record(
+                                context = this@GoalActivity,
+                                actor = AuditActor.PARENT,
+                                action = AuditAction.GOAL_PRIZE_CHANGED,
+                            )
+                        }
+                        this@GoalActivity.toast(
+                            if (target.isOwnDevice) R.string.rules_goal_saved else R.string.context_save_sent_remote,
                         )
                     }
-                    this@GoalActivity.toast(R.string.rules_goal_saved)
                 }
             },
         )
         column.addView(settings)
     }
 
-    private companion object {
-        const val DEFAULT_GOAL_MINUTES = 60
+    private fun currentGoalTriple(): Triple<Boolean, Int, String> {
+        if (target.isOwnDevice) {
+            val snap = policyRules.read()
+            return Triple(snap.goalEnabled, snap.goalMaxMinutes, snap.goalPrize)
+        }
+        val snap = policyReplica.read(target.childId)
+        return Triple(snap?.goalEnabled ?: false, snap?.goalMaxMinutes ?: 0, snap?.goalPrize.orEmpty())
+    }
+
+    companion object {
+        private const val DEFAULT_GOAL_MINUTES = 60
+
+        fun intent(context: android.content.Context, childId: DeviceId? = null): android.content.Intent =
+            RuleTargets.putExtra(android.content.Intent(context, GoalActivity::class.java), childId)
     }
 }
 

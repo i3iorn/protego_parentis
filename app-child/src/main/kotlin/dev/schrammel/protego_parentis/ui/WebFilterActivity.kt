@@ -15,9 +15,16 @@ import dev.schrammel.protego_parentis.R
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
+import dev.schrammel.protego_parentis.model.BrowserPolicy
 import dev.schrammel.protego_parentis.rules.DnsProfile
 import dev.schrammel.protego_parentis.rules.WebFilterStore
 import dev.schrammel.protego_parentis.rules.isPlausibleHost
+import dev.schrammel.protego_parentis.sync.PolicyReplication
+import dev.schrammel.protego_parentis.sync.RosterStore
+import dev.schrammel.protego_parentis.sync.SyncGraph
+import dev.schrammel.protego_parentis.ui.rules.LocalPolicyRuleStore
+import dev.schrammel.protego_parentis.ui.rules.RuleScope
+import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 
 /**
  * Web filtering (WF-1, WF-2).
@@ -40,16 +47,24 @@ class WebFilterActivity : ParentGatedActivity() {
 
 
     private lateinit var store: WebFilterStore
+    private lateinit var policyRules: LocalPolicyRuleStore
+    private lateinit var policyReplica: PolicyReplication
+    private lateinit var target: RuleScope
     private lateinit var column: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        target = RuleTargets.resolve(this) ?: return finish()
         store = AppRegistry.childStores.webFilter
+        policyRules = LocalPolicyRuleStore(this)
+        policyReplica = PolicyReplication(this)
         column = contentColumn()
         showColumn(column)
     }
 
-    override fun onGatedContentVisible() = render()
+    override fun onGatedContentVisible() {
+        if (::column.isInitialized) render()
+    }
 
     /**
      * What the web filter *is* is fine to read without the PIN; what it points
@@ -62,23 +77,46 @@ class WebFilterActivity : ParentGatedActivity() {
         column.removeAllViews()
     }
 
+    private fun currentView(): Triple<DnsProfile, String, BrowserPolicy> {
+        if (target.isOwnDevice) return Triple(store.profile, store.customHost, store.browserPolicy)
+        val snap = policyReplica.read(target.childId)
+        if (snap == null) return Triple(store.profile, store.customHost, store.browserPolicy)
+        val profile = runCatching { DnsProfile.valueOf(snap.webFilterProfile) }.getOrDefault(DnsProfile.OFF)
+        val browser = BrowserPolicy(
+            forceSafeSearch = snap.webFilterSafeSearch,
+            restrictYouTube = snap.webFilterYoutube,
+            blockIncognito = snap.webFilterIncognito,
+            blockedUrls = snap.webFilterBlockedUrls.toList(),
+            allowedUrls = snap.webFilterAllowedUrls.toList(),
+            suspendUnmanagedBrowsers = snap.webFilterSuspendBrowsers,
+        )
+        return Triple(profile, snap.webFilterCustomHost, browser)
+    }
+
     private fun render() {
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.web_title)))
+        if (!target.isOwnDevice) {
+            val name = RosterStore(this).children().firstOrNull { it.id == target.childId }?.name
+                ?: target.childId.value
+            column.addView(captionText(getString(R.string.rules_editing_whose, name)))
+        }
         column.addView(bodyText(getString(R.string.web_intro)))
         if (!canEdit) {
             column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
+            val viewState = currentView()
+            val currentBrowser = viewState.third
             column.addView(
                 card {
-                    addView(statRow(getString(R.string.web_dns_header), store.profile.name))
+                    addView(statRow(getString(R.string.web_dns_header), viewState.first.name))
                     addView(
                         statRow(
                             getString(R.string.web_browser_header),
                             getString(
                                 R.string.web_browser_summary,
-                                store.browserPolicy.blockedUrls.size,
-                                store.browserPolicy.allowedUrls.size,
-                                if (store.browserPolicy.suspendUnmanagedBrowsers) {
+                                currentBrowser.blockedUrls.size,
+                                currentBrowser.allowedUrls.size,
+                                if (currentBrowser.suspendUnmanagedBrowsers) {
                                     getString(R.string.rules_state_on)
                                 } else {
                                     getString(R.string.rules_state_off)
@@ -113,9 +151,10 @@ class WebFilterActivity : ParentGatedActivity() {
     private fun profiles(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
 
+        val viewState = currentView()
         val custom = EditText(this@WebFilterActivity).apply {
             hint = getString(R.string.web_dns_custom_hint)
-            setText(store.customHost)
+            setText(viewState.second)
         }
 
         val group = RadioGroup(context).apply {
@@ -125,7 +164,7 @@ class WebFilterActivity : ParentGatedActivity() {
                     RadioButton(context).apply {
                         id = index + 1
                         setText(labelFor(profile))
-                        isChecked = store.profile == profile
+                        isChecked = viewState.first == profile
                     },
                 )
             }
@@ -154,28 +193,75 @@ class WebFilterActivity : ParentGatedActivity() {
             return
         }
 
-        store.customHost = host
-        store.profile = profile
-        Audit.record(
-            context = this,
-            actor = AuditActor.PARENT,
-            action = AuditAction.WEB_FILTER_CHANGED,
-            after = profile.name,
-        )
-        // Applied at once, and the result matters: Android refuses a host that
-        // does not answer DNS-over-TLS, and the family needs to find out now
-        // rather than believe the phone is filtered when it is not.
-        AppRegistry.ruleMutationSink.rulesChanged()
-        toast(R.string.web_dns_saved)
+        if (target.isOwnDevice) {
+            // Local child edit: one atomic LocalPolicyStore transaction bumps
+            // KEY_VERSION and kicks enforcement once, then pushes ops to replica
+            // immediately so a pull cannot clobber it (#519, #474).
+            val base = policyRules.read()
+            policyRules.write(
+                base.copy(webFilterProfile = profile.name, webFilterCustomHost = host),
+            )
+            Audit.record(
+                context = this,
+                actor = AuditActor.PARENT,
+                action = AuditAction.WEB_FILTER_CHANGED,
+                after = profile.name,
+            )
+            toast(R.string.web_dns_saved)
+        } else {
+            val ok = policyReplica.patchWebFilter(
+                childId = target.childId,
+                profile = profile,
+                customHost = host,
+            )
+            if (!ok) {
+                toast(R.string.app_limits_save_failed, Toast.LENGTH_LONG)
+                return
+            }
+            SyncGraph.get(this).publishPendingOps()
+            Audit.record(
+                context = this,
+                actor = AuditActor.PARENT,
+                action = AuditAction.WEB_FILTER_CHANGED,
+                after = profile.name,
+            )
+            toast(R.string.context_save_sent_remote)
+        }
         render()
     }
 
     private fun browserSwitches(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val policy = store.browserPolicy
+        val policy = currentView().third
 
-        fun commit(labelRes: Int, value: Boolean, apply: (Boolean) -> Unit) {
-            apply(value)
+        fun commit(labelRes: Int, value: Boolean, apply: (BrowserPolicy, Boolean) -> BrowserPolicy) {
+            val ok: Boolean
+            if (target.isOwnDevice) {
+                val base = policyRules.read()
+                val updated = apply(policy, value)
+                policyRules.write(
+                    base.copy(
+                        webFilterSafeSearch = updated.forceSafeSearch,
+                        webFilterYoutube = updated.restrictYouTube,
+                        webFilterIncognito = updated.blockIncognito,
+                        webFilterSuspendBrowsers = updated.suspendUnmanagedBrowsers,
+                    ),
+                )
+                ok = true
+            } else {
+                ok = when (labelRes) {
+                    R.string.web_safe_search -> policyReplica.patchWebFilter(target.childId, safeSearch = value)
+                    R.string.web_youtube -> policyReplica.patchWebFilter(target.childId, youtube = value)
+                    R.string.web_incognito -> policyReplica.patchWebFilter(target.childId, incognito = value)
+                    else -> policyReplica.patchWebFilter(target.childId, suspendBrowsers = value)
+                }
+            }
+            if (!ok) {
+                toast(R.string.app_limits_save_failed, Toast.LENGTH_LONG)
+                render()
+                return
+            }
+            if (!target.isOwnDevice) SyncGraph.get(this@WebFilterActivity).publishPendingOps()
             Audit.record(
                 context = this@WebFilterActivity,
                 actor = AuditActor.PARENT,
@@ -183,10 +269,10 @@ class WebFilterActivity : ParentGatedActivity() {
                 subject = getString(labelRes),
                 after = Audit.flag(value),
             )
-            AppRegistry.ruleMutationSink.rulesChanged()
+            if (!target.isOwnDevice) toast(R.string.context_save_sent_remote)
         }
 
-        fun switch(labelRes: Int, checked: Boolean, apply: (Boolean) -> Unit) {
+        fun switch(labelRes: Int, checked: Boolean, apply: (BrowserPolicy, Boolean) -> BrowserPolicy) {
             addView(
                 CheckBox(context).apply {
                     setText(labelRes)
@@ -204,7 +290,7 @@ class WebFilterActivity : ParentGatedActivity() {
          * device. Unchecking needs no confirmation: nothing is lost by
          * turning suspension back off.
          */
-        fun confirmedSwitch(labelRes: Int, checked: Boolean, apply: (Boolean) -> Unit) {
+        fun confirmedSwitch(labelRes: Int, checked: Boolean, apply: (BrowserPolicy, Boolean) -> BrowserPolicy) {
             addView(
                 CheckBox(context).apply {
                     setText(labelRes)
@@ -235,18 +321,10 @@ class WebFilterActivity : ParentGatedActivity() {
             )
         }
 
-        switch(R.string.web_safe_search, policy.forceSafeSearch) {
-            store.browserPolicy = store.browserPolicy.copy(forceSafeSearch = it)
-        }
-        switch(R.string.web_youtube, policy.restrictYouTube) {
-            store.browserPolicy = store.browserPolicy.copy(restrictYouTube = it)
-        }
-        switch(R.string.web_incognito, policy.blockIncognito) {
-            store.browserPolicy = store.browserPolicy.copy(blockIncognito = it)
-        }
-        confirmedSwitch(R.string.web_suspend_browsers, policy.suspendUnmanagedBrowsers) {
-            store.browserPolicy = store.browserPolicy.copy(suspendUnmanagedBrowsers = it)
-        }
+        switch(R.string.web_safe_search, policy.forceSafeSearch) { p, v -> p.copy(forceSafeSearch = v) }
+        switch(R.string.web_youtube, policy.restrictYouTube) { p, v -> p.copy(restrictYouTube = v) }
+        switch(R.string.web_incognito, policy.blockIncognito) { p, v -> p.copy(blockIncognito = v) }
+        confirmedSwitch(R.string.web_suspend_browsers, policy.suspendUnmanagedBrowsers) { p, v -> p.copy(suspendUnmanagedBrowsers = v) }
         addView(captionText(getString(R.string.web_suspend_browsers_hint)))
     }
 
@@ -259,6 +337,7 @@ class WebFilterActivity : ParentGatedActivity() {
     }
 
     companion object {
-        fun intent(context: Context) = Intent(context, WebFilterActivity::class.java)
+        fun intent(context: Context, childId: dev.schrammel.protego_parentis.sync.core.DeviceId? = null) =
+            RuleTargets.putExtra(Intent(context, WebFilterActivity::class.java), childId)
     }
 }
