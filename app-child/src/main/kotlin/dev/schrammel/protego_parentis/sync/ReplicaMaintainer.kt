@@ -251,8 +251,12 @@ internal class ReplicaMaintainer(
         if (ReplicationRules.CHAT in sections) {
             chat.announceNewChat(applied)
         }
-        if (ReplicationRules.REQUESTS in sections && roles.roleOrChild == DeviceRole.CHILD) {
-            requestSync.applyAnsweredRequests()
+        if (ReplicationRules.REQUESTS in sections) {
+            if (roles.roleOrChild == DeviceRole.CHILD) {
+                requestSync.applyAnsweredRequests()
+            } else if (roles.roleOrChild == DeviceRole.PARENT) {
+                ReplicaRequestNotifier(appContext).onStateApplied(applied)
+            }
         }
         // "As of" on a parent's dashboard means "when I last heard", and this is
         // that moment. Recorded here rather than derived from the ops, which

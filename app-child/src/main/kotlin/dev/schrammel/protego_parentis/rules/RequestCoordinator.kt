@@ -106,7 +106,9 @@ class RequestCoordinator(
 
         autoApprove(request, now)?.let { return it }
 
-        notifier.notifyRequestReceived(request)
+        // Never post "a request is waiting for an answer" on this phone itself:
+        // this is the managed phone that just asked. Parents are alerted when
+        // the replicated request reaches their phones (#487).
         onRaised?.invoke(request)
         return request
     }
