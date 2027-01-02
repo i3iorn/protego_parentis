@@ -46,11 +46,15 @@ Priority order of what it says (first match wins):
 
 1. **Emergency active** — "Emergency is on", no countdown (it lifts by a
    parent, not a clock).
-2. **Device budget exhausted** — "Time's up for today" + the day-boundary
-   reset (`Enforcement.nextChangeAt`, which the engine already sets to `dayEnd`
-   when the budget is gone).
+2. **Device budget exhausted** — "Time's up for today" + the budget's own
+   day-boundary reset (`PolicyClock.dayEnd`, carried by
+   `Reason.DeviceBudgetExhausted.liftsAt`). Not `Enforcement.nextChangeAt`,
+   which is the earliest enforcement change of any kind (a window *start* or
+   grant expiry can precede `dayEnd` without replenishing the budget).
 3. **A contextual rule is applying** — the rule name + when it lifts
-   (`Reason.ContextRuleActive.liftsAt`); several applying names the tightest.
+   (`Reason.ContextRuleActive.liftsAt`); when several rules hold, names the
+   reason lifting last (an indefinite reason wins, leaving the countdown out
+   rather than promising a clock time), consistent with `mostRestrictive`.
 4. **Bedtime window active** — same shape, from the bedtime rule's window.
 5. **Nothing restricted** — the card does not render at all. A status card
    standing over "everything is fine" is noise; the budget summary already

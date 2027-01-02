@@ -28,6 +28,8 @@
     -->
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Emergency SOS and lost-PIN alerts request DND bypass (setBypassDnd(true)), which is inert without policy access. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!--
       Scanning a family code, and nothing else. Requested when that screen opens

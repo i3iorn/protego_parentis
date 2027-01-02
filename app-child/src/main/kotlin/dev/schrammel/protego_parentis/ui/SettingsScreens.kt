@@ -117,6 +117,8 @@ class GoalActivity : ParentGatedActivity() {
         var chosenMinutes = startingMinutes
         val slider = limitSliderBlock(
             initialMinutes = startingMinutes,
+            minMinutes = LimitSlider.MIN_BUDGET_MINUTES,
+            showNoLimitAtZero = false,
             onChanged = { minutes -> chosenMinutes = minutes },
         )
         val prize = EditText(this).apply {

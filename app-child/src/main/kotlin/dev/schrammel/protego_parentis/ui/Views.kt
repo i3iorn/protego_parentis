@@ -61,7 +61,10 @@ internal fun Activity.backButton(): TextView = TextView(this).apply {
     minimumHeight = dimen(R.dimen.touch_target)
     contentDescription = getString(R.string.back_button_description)
     withRipple()
-    setOnClickListener { finish() }
+    setOnClickListener {
+        val owner = this@backButton as? androidx.activity.OnBackPressedDispatcherOwner
+        if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else this@backButton.finish()
+    }
 }
 
 /** Wraps [column] in a scroll view and installs it as the screen's content. */

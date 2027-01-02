@@ -12,10 +12,12 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import dev.schrammel.protego_parentis.R
+import dev.schrammel.protego_parentis.format.formatDuration
 import dev.schrammel.protego_parentis.glucose.GlucoseUnit
 import dev.schrammel.protego_parentis.glucose.NightscoutStore
 import dev.schrammel.protego_parentis.audit.Audit
@@ -47,6 +49,7 @@ import dev.schrammel.protego_parentis.policy.setMode
 import dev.schrammel.protego_parentis.policy.setNegated
 import dev.schrammel.protego_parentis.policy.toCondition
 import dev.schrammel.protego_parentis.policy.update
+import dev.schrammel.protego_parentis.rules.ContextRuleCodec
 import dev.schrammel.protego_parentis.rules.MigratedRuleIds
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
@@ -125,16 +128,26 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     private val pickApps = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (result.resultCode != android.app.Activity.RESULT_OK) {
+            pickingForWizard = false
+            return@registerForActivityResult
+        }
+        if (!canEdit) {
+            pickingForWizard = false
+            return@registerForActivityResult
+        }
         val picked = AppPickerActivity.resultFrom(result.data)
         if (pickingForWizard) {
             pickingForWizard = false
             val current = wizard ?: return@registerForActivityResult
+            if (picked.isEmpty()) {
+                // Empty exceptions (or empty apps) would mean "everything" or
+                // an empty target; ask for an explicit choice instead (#435).
+                toast(R.string.context_pick_at_least_one)
+                return@registerForActivityResult
+            }
             val chosen = if (pickingExcept) {
                 RuleTarget.EverythingExcept(picked.map(::PackageName).toSet())
-            } else if (picked.isEmpty()) {
-                // Nothing picked leaves the question unanswered rather than
-                // silently meaning "everything".
-                return@registerForActivityResult
             } else {
                 mergedTarget(picked.map(::PackageName).toSet(), emptySet())
             }
@@ -144,14 +157,15 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         }
         val index = pickingForAction
         val current = actions.getOrNull(index) ?: return@registerForActivityResult
-        if (pickingExcept) {
-            actions[index] = current.copy(target = RuleTarget.EverythingExcept(picked.map(::PackageName).toSet()))
-        } else if (picked.isNotEmpty()) {
-            actions[index] = current.copy(
-                target = mergedTarget(picked.map(::PackageName).toSet(), current.target.targetCategories()),
-            )
+        if (picked.isEmpty()) {
+            toast(R.string.context_pick_at_least_one)
+            return@registerForActivityResult
         }
-        render()
+        if (pickingExcept) {
+            setTarget(index, RuleTarget.EverythingExcept(picked.map(::PackageName).toSet()))
+        } else {
+            setTarget(index, mergedTarget(picked.map(::PackageName).toSet(), current.target.targetCategories()))
+        }
     }
 
     private val describer by lazy {
@@ -165,29 +179,107 @@ class ContextRuleEditActivity : RuleScopedActivity() {
 
     override fun supportsReadOnly() = true
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                confirmOrLeave()
+            }
+        })
+    }
+
     override fun prepare() {
-        val existing = intent.getStringExtra(EXTRA_ID)
-            ?.let { id -> contextRuleRuleStore(this, target).find(id) }
-        ruleId = existing?.id ?: UUID.randomUUID().toString()
-        name = existing?.name.orEmpty()
-        enabled = existing?.enabled ?: true
-        actions = existing?.actions?.toMutableList() ?: mutableListOf(DEFAULT_ACTION)
-        whenDraft = ConditionDraft.fromCondition(existing?.condition ?: Condition.Always)
-        exceptDraft = existing?.exceptWhen?.let(ConditionDraft::fromCondition)
+        val draft = readDraftFromIntent()
+        val existing = if (draft == null) {
+            intent.getStringExtra(EXTRA_ID)?.let { id -> contextRuleRuleStore(this, target).find(id) }
+        } else {
+            null
+        }
+        hasStoredRule = existing != null
+        ruleId = draft?.id ?: existing?.id ?: UUID.randomUUID().toString()
+        name = draft?.name ?: existing?.name.orEmpty()
+        enabled = draft?.enabled ?: existing?.enabled ?: true
+        actions = (draft?.actions ?: existing?.actions)?.toMutableList() ?: mutableListOf(DEFAULT_ACTION)
+        whenDraft = ConditionDraft.fromCondition(draft?.condition ?: existing?.condition ?: Condition.Always)
+        exceptDraft = (draft?.exceptWhen ?: existing?.exceptWhen)?.let(ConditionDraft::fromCondition)
+        if (intent.getBooleanExtra(EXTRA_DRAFT_ADVANCED, false)) {
+            advancedForNewRule = true
+        }
+        baselineSnapshot = snapshotOfEditor()
+    }
+
+    private fun readDraftFromIntent(): ContextRule? {
+        if (!intent.hasExtra(EXTRA_DRAFT_CONDITION)) return null
+        val condition = runCatching {
+            ContextRuleCodec.decodeCondition(org.json.JSONObject(intent.getStringExtra(EXTRA_DRAFT_CONDITION)!!))
+        }.getOrNull() ?: return null
+        val actions = runCatching {
+            val raw = intent.getStringExtra(EXTRA_DRAFT_ACTIONS)
+            if (raw == null) null else ContextRuleCodec.decodeActions(org.json.JSONArray(raw))
+        }.getOrNull()
+        val except = intent.getStringExtra(EXTRA_DRAFT_EXCEPT)?.let { raw ->
+            runCatching { ContextRuleCodec.decodeCondition(org.json.JSONObject(raw)) }.getOrNull()
+        }
+        return ContextRule(
+            id = intent.getStringExtra(EXTRA_DRAFT_ID).orEmpty(),
+            name = intent.getStringExtra(EXTRA_DRAFT_NAME).orEmpty(),
+            enabled = intent.getBooleanExtra(EXTRA_DRAFT_ENABLED, true),
+            condition = condition,
+            actions = actions?.takeIf { it.isNotEmpty() } ?: listOf(DEFAULT_ACTION),
+            exceptWhen = except,
+        )
     }
 
     override fun onGatedContentVisible() {
         if (!requireStillInFamily(target)) return
         // A brand-new rule opens in the guided wizard (rules-UX phase D); an
-        // existing one opens in the full editor, where its own shape is already
-        // known and re-asking would be busywork. Decided here rather than in
+        // existing one (or a pre-filled draft such as the daily limit) opens
+        // where its shape is already known. Decided here rather than in
         // [onCreate] so it survives authenticating after the screen is already up,
         // and so "edit details" from the wizard — [advancedForNewRule] — is what
         // stops it coming back.
-        if (wizard == null && !advancedForNewRule && intent.getStringExtra(EXTRA_ID) == null && canEdit) {
+        if (wizard == null && !advancedForNewRule && intent.getStringExtra(EXTRA_ID) == null &&
+            intent.getStringExtra(EXTRA_DRAFT_CONDITION) == null && canEdit
+        ) {
             wizard = RuleWizard()
         }
         render()
+    }
+
+    private data class EditorSnapshot(
+        val name: String,
+        val enabled: Boolean,
+        val whenDraft: ConditionDraft.Group,
+        val exceptDraft: ConditionDraft.Group?,
+        val actions: List<RuleAction>,
+    )
+
+    private var baselineSnapshot: EditorSnapshot? = null
+    private var hasStoredRule: Boolean = false
+
+    private fun snapshotOfEditor(): EditorSnapshot = EditorSnapshot(name, enabled, whenDraft, exceptDraft, actions.toList())
+
+    private fun confirmOrLeave() {
+        val currentWizard = wizard
+        if (currentWizard != null && canEdit) {
+            if (currentWizard.canGoBack) {
+                wizard = currentWizard.back()
+                render()
+            } else {
+                finish()
+            }
+            return
+        }
+        val baseline = baselineSnapshot
+        if (baseline == null || snapshotOfEditor() == baseline || !canEdit) {
+            finish()
+            return
+        }
+        confirmDialog(
+            R.string.context_discard_title,
+            getString(R.string.context_discard_body),
+            R.string.context_discard_confirm,
+        ) { finish() }
     }
 
     override fun render() {
@@ -294,7 +386,7 @@ class ContextRuleEditActivity : RuleScopedActivity() {
                     setOnClickListener { saveAdvanced() }
                 },
             )
-            if (intent.hasExtra(EXTRA_ID)) {
+            if (hasStoredRule) {
                 column.addView(
                     destructiveActionButton().apply {
                         setText(R.string.context_delete)
@@ -407,7 +499,8 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             title = R.string.context_choose_budget,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(existingMinutes ?: DEFAULT_BUDGET_MINUTES),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            minProgress = LimitSlider.progressFor(LimitSlider.MIN_BUDGET_MINUTES),
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress ->
             wizard = current.chooseEffect(
                 RuleEffect.SetBudget(WeeklyBudget.flat(LimitSlider.minutesFor(progress).minutes)),
@@ -460,9 +553,11 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         column.addView(
             choice(getString(R.string.context_choose_apps)) { pickWizardApps(current, except = false) },
         )
-        column.addView(
-            choice(getString(R.string.context_choose_everything_except)) { pickWizardApps(current, except = true) },
-        )
+        if (current.effect !is RuleEffect.SetBudget) {
+            column.addView(
+                choice(getString(R.string.context_choose_everything_except)) { pickWizardApps(current, except = true) },
+            )
+        }
     }
 
     private fun pickWizardApps(current: RuleWizard, except: Boolean) {
@@ -490,18 +585,27 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             return
         }
         val chosen = mutableSetOf<CategoryId>()
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.context_choose_categories)
             .setMultiChoiceItems(categories.map { it.name }.toTypedArray(), BooleanArray(categories.size)) { _, position, isChecked ->
                 val id = CategoryId(categories[position].id)
                 if (isChecked) chosen += id else chosen -= id
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                wizard = current.chooseTarget(RuleTarget.Categories(chosen)).next()
-                render()
-            }
+            .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                if (chosen.isEmpty()) {
+                    toast(R.string.context_pick_at_least_one)
+                } else {
+                    wizard = current.chooseTarget(RuleTarget.Categories(chosen)).next()
+                    render()
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun renderWizardReview(current: RuleWizard) {
@@ -599,7 +703,10 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     private fun delete() {
         val deleted = name
         val store = contextRuleRuleStore(this, target)
-        store.delete(ruleId)
+        if (!store.delete(ruleId)) {
+            toast(R.string.app_limits_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -961,7 +1068,8 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             title = R.string.context_choose_allowance,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(existing),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            minProgress = LimitSlider.progressFor(LimitSlider.MIN_BUDGET_MINUTES),
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress -> onPicked(Condition.AllowanceSpent(LimitSlider.minutesFor(progress))) }
     }
 
@@ -1079,12 +1187,22 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     }.getOrDefault(emptyList())
 
     private fun setEffect(index: Int, effect: RuleEffect) {
-        actions.getOrNull(index)?.let { actions[index] = it.copy(effect = effect) }
+        actions.getOrNull(index)?.let {
+            actions[index] = it.copy(
+                effect = effect,
+                target = if (ContextRuleAuthoring.isUnsupportedBudgetTarget(effect, it.target)) RuleTarget.Everything else it.target,
+            )
+        }
         render()
     }
 
     private fun setTarget(index: Int, ruleTarget: RuleTarget) {
-        actions.getOrNull(index)?.let { actions[index] = it.copy(target = ruleTarget) }
+        val current = actions.getOrNull(index) ?: return
+        if (ContextRuleAuthoring.isUnsupportedBudgetTarget(current.effect, ruleTarget)) {
+            toast(R.string.context_budget_target_invalid)
+            return
+        }
+        actions[index] = current.copy(target = ruleTarget)
         render()
     }
 
@@ -1109,7 +1227,8 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             title = R.string.context_choose_budget,
             max = LimitSlider.MAX_STEPS,
             initialProgress = LimitSlider.progressFor(existingMinutes ?: DEFAULT_BUDGET_MINUTES),
-            format = { formatLimit(LimitSlider.minutesFor(it)) },
+            minProgress = LimitSlider.progressFor(LimitSlider.MIN_BUDGET_MINUTES),
+            format = { formatDuration(LimitSlider.minutesFor(it).minutes) },
         ) { progress ->
             setEffect(index, RuleEffect.SetBudget(WeeklyBudget.flat(LimitSlider.minutesFor(progress).minutes)))
         }
@@ -1117,39 +1236,40 @@ class ContextRuleEditActivity : RuleScopedActivity() {
 
     private fun chooseTarget(index: Int) {
         if (!canEdit) return
-        val current = actions.getOrNull(index)?.target ?: return
-        menu(
-            R.string.context_to_header,
-            listOf(
-                getString(R.string.context_target_everything) to { setTarget(index, RuleTarget.Everything) },
-                getString(R.string.context_choose_categories) to { chooseCategories(index) },
-                getString(R.string.context_choose_apps) to {
-                    pickingExcept = false
-                    pickingForAction = index
-                    pickApps.launch(
-                        AppPickerActivity.intent(
-                            this,
-                            getString(R.string.context_choose_apps),
-                            current.targetApps().map { it.value },
-                            target.childId,
-                        ),
-                    )
-                },
-                getString(R.string.context_choose_everything_except) to {
-                    pickingExcept = true
-                    pickingForAction = index
-                    val except = (current as? RuleTarget.EverythingExcept)?.packages.orEmpty()
-                    pickApps.launch(
-                        AppPickerActivity.intent(
-                            this,
-                            getString(R.string.context_choose_everything_except),
-                            except.map { it.value },
-                            target.childId,
-                        ),
-                    )
-                },
-            ),
+        val action = actions.getOrNull(index) ?: return
+        val current = action.target
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            getString(R.string.context_target_everything) to { setTarget(index, RuleTarget.Everything) },
+            getString(R.string.context_choose_categories) to { chooseCategories(index) },
+            getString(R.string.context_choose_apps) to {
+                pickingExcept = false
+                pickingForAction = index
+                pickApps.launch(
+                    AppPickerActivity.intent(
+                        this,
+                        getString(R.string.context_choose_apps),
+                        current.targetApps().map { it.value },
+                        target.childId,
+                    ),
+                )
+            },
         )
+        if (!ContextRuleAuthoring.isUnsupportedBudgetTarget(action.effect, RuleTarget.EverythingExcept(emptySet()))) {
+            items += getString(R.string.context_choose_everything_except) to {
+                pickingExcept = true
+                pickingForAction = index
+                val except = (current as? RuleTarget.EverythingExcept)?.packages.orEmpty()
+                pickApps.launch(
+                    AppPickerActivity.intent(
+                        this,
+                        getString(R.string.context_choose_everything_except),
+                        except.map { it.value },
+                        target.childId,
+                    ),
+                )
+            }
+        }
+        menu(R.string.context_to_header, items)
     }
 
     private fun chooseCategories(index: Int) {
@@ -1163,7 +1283,7 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         val checked = categories.map { it.id in selected }.toBooleanArray()
         val chosen = selected.toMutableSet()
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.context_choose_categories)
             .setMultiChoiceItems(
                 categories.map { it.name }.toTypedArray(),
@@ -1172,11 +1292,20 @@ class ContextRuleEditActivity : RuleScopedActivity() {
                 val id = categories[position].id
                 if (isChecked) chosen += id else chosen -= id
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                setTarget(index, mergedTarget(current.targetApps(), chosen.map(::CategoryId).toSet()))
-            }
+            .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                if (!isValidCategoryTargetPick(chosen, current)) {
+                    toast(R.string.context_pick_at_least_one)
+                } else {
+                    setTarget(index, mergedTarget(current.targetApps(), chosen.map(::CategoryId).toSet()))
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     /**
@@ -1209,6 +1338,10 @@ class ContextRuleEditActivity : RuleScopedActivity() {
             toast(getString(R.string.context_at_least_impossible))
             return
         }
+        if (actions.any { ContextRuleAuthoring.isUnsupportedBudgetTarget(it.effect, it.target) }) {
+            toast(getString(R.string.context_budget_target_invalid))
+            return
+        }
         val rule = ContextRule(
             id = ruleId,
             name = name.trim(),
@@ -1231,6 +1364,12 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         val current = wizard ?: return
         if (name.isBlank()) {
             flagNameRequired()
+            return
+        }
+        val eff = current.effect
+        val tgt = current.target
+        if (eff != null && tgt != null && ContextRuleAuthoring.isUnsupportedBudgetTarget(eff, tgt)) {
+            toast(getString(R.string.context_budget_target_invalid))
             return
         }
         val rule = current.toRule(ruleId, name.trim(), enabled) ?: return
@@ -1273,7 +1412,13 @@ class ContextRuleEditActivity : RuleScopedActivity() {
     }
 
     private fun commit(rule: ContextRule) {
-        contextRuleRuleStore(this, target).upsert(rule)
+        val store = contextRuleRuleStore(this, target)
+        if (!store.upsert(rule)) {
+            // Keep the editor open with its input so nothing is reported as sent
+            // when it never left this phone (#417).
+            toast(R.string.app_limits_save_failed)
+            return
+        }
         Audit.record(
             context = this,
             actor = AuditActor.PARENT,
@@ -1284,7 +1429,7 @@ class ContextRuleEditActivity : RuleScopedActivity() {
         // service already read the same store. A remote one only reaches the
         // child's own store once sync carries it there, which without this
         // would look identical from here: same button, same instant finish().
-        acknowledgeRuleWrite(contextRuleRuleStore(this, target))
+        acknowledgeRuleWrite(store)
         finish()
     }
 
@@ -1376,6 +1521,13 @@ class ContextRuleEditActivity : RuleScopedActivity() {
 
     companion object {
         private const val EXTRA_ID = "ruleId"
+        private const val EXTRA_DRAFT_ID = "draftId"
+        private const val EXTRA_DRAFT_NAME = "draftName"
+        private const val EXTRA_DRAFT_ENABLED = "draftEnabled"
+        private const val EXTRA_DRAFT_CONDITION = "draftCondition"
+        private const val EXTRA_DRAFT_EXCEPT = "draftExcept"
+        private const val EXTRA_DRAFT_ACTIONS = "draftActions"
+        private const val EXTRA_DRAFT_ADVANCED = "draftAdvanced"
         private const val REQUEST_LOCATION = 10
         private const val REQUEST_BLUETOOTH = 11
         private const val DEFAULT_BUDGET_MINUTES = 30
@@ -1396,5 +1548,33 @@ class ContextRuleEditActivity : RuleScopedActivity() {
                     .apply { ruleId?.let { putExtra(EXTRA_ID, it) } },
                 childId,
             )
+
+        /**
+         * Opens the editor on an uncommitted [draft]: the store is untouched
+         * until Save, and Back asks before discarding it (#434).
+         */
+        fun draftIntent(context: Context, draft: ContextRule, childId: DeviceId? = null): Intent =
+            RuleTargets.putExtra(
+                Intent(context, ContextRuleEditActivity::class.java).apply {
+                    putExtra(EXTRA_DRAFT_ID, draft.id)
+                    putExtra(EXTRA_DRAFT_NAME, draft.name)
+                    putExtra(EXTRA_DRAFT_ENABLED, draft.enabled)
+                    putExtra(EXTRA_DRAFT_CONDITION, ContextRuleCodec.encodeCondition(draft.condition).toString())
+                    draft.exceptWhen?.let { putExtra(EXTRA_DRAFT_EXCEPT, ContextRuleCodec.encodeCondition(it).toString()) }
+                    putExtra(EXTRA_DRAFT_ACTIONS, ContextRuleCodec.encodeActions(draft.actions).toString())
+                    putExtra(EXTRA_DRAFT_ADVANCED, true)
+                },
+                childId,
+            )
     }
+}
+
+/** Pure guard for #435: empty category picks may not turn a non-Everything target into Everything. */
+internal fun isValidCategoryTargetPick(chosenCategories: Collection<String>, currentTarget: RuleTarget): Boolean {
+    val hasApps = when (currentTarget) {
+        is RuleTarget.Apps -> currentTarget.packages.isNotEmpty()
+        is RuleTarget.Mixed -> currentTarget.packages.isNotEmpty()
+        else -> false
+    }
+    return chosenCategories.isNotEmpty() || hasApps || currentTarget == RuleTarget.Everything
 }

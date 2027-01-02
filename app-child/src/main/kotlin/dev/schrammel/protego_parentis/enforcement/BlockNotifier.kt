@@ -63,18 +63,30 @@ class BlockNotifier(context: Context) {
     fun onEvaluated(snapshot: EnforcementSnapshot) {
         val enforcement = snapshot.enforcement
         // Emergency is a parent's action with its own telling; announcing it
-        // here too would post two notifications for one event.
-        if (enforcement.emergency) return
+        // here too would post two notifications for one event — and stale
+        // lock/warning alerts must come down while emergency is on (#413).
+        if (enforcement.emergency) {
+            notifications.cancel(NotificationIds.BLOCK_STARTED)
+            notifications.cancel(NotificationIds.WARNING)
+            remember(null)
+            return
+        }
 
         val headline = when {
             enforcement.deviceBudget.isExhausted -> BlockHeadline.Budget
             else -> enforcement.suspend.values
                 .filterIsInstance<Reason.ContextRuleActive>()
-                .filter { it.liftsAt != null }
-                .sortedBy { it.liftsAt }
-                .firstOrNull()
+                .distinctBy { it.ruleId }
+                // Same "when is it actually clear again" rule as PolicyEngine.mostRestrictive:
+                // an indefinite reason beats any timed lift, and among timed lifts
+                // the last one to lift governs when the phone opens (#413).
+                .maxWithOrNull(compareBy(nullsLast<Instant>()) { it.liftsAt })
                 ?.let { BlockHeadline.Rule(it.ruleId, it.ruleName, it.liftsAt) }
         } ?: run {
+            // The restriction lifted (bonus granted, rule ended, budget reset):
+            // pull the old lock notification out of the shade rather than
+            // leaving "Time's up" standing above an open phone.
+            notifications.cancel(NotificationIds.BLOCK_STARTED)
             remember(null)
             return
         }
@@ -103,9 +115,7 @@ class BlockNotifier(context: Context) {
         }
 
         val text = when (headline) {
-            is BlockHeadline.Budget ->
-                enforcement.nextChangeAt?.let { opensIn(it, snapshot.evaluatedAt) }
-                    ?: appContext.getString(R.string.lock_status_rule_until_parent)
+            is BlockHeadline.Budget -> opensIn(budgetResetAt(snapshot), snapshot.evaluatedAt)
             is BlockHeadline.Rule -> headline.liftsAt?.let { opensIn(it, snapshot.evaluatedAt) }
                 ?: appContext.getString(R.string.lock_status_rule_until_parent)
         }
@@ -164,4 +174,19 @@ class BlockNotifier(context: Context) {
         const val KEY_SIGNATURE = "signature"
         const val CHANNEL_ID = "warnings"
     }
+}
+
+/** The instant the exhausted device budget actually resets — its day boundary, never generic nextChangeAt (#413). */
+internal fun budgetResetAt(snapshot: EnforcementSnapshot): Instant {
+    snapshot.enforcement.suspend.values
+        .filterIsInstance<Reason.DeviceBudgetExhausted>()
+        .firstOrNull()
+        ?.let { return it.liftsAt }
+    val policy = snapshot.policy
+    val day = dev.schrammel.protego_parentis.policy.PolicyClock.policyDay(
+        snapshot.evaluatedAt,
+        policy.timeZone,
+        policy.dayBoundaryHour,
+    )
+    return dev.schrammel.protego_parentis.policy.PolicyClock.dayEnd(day, policy.timeZone, policy.dayBoundaryHour)
 }

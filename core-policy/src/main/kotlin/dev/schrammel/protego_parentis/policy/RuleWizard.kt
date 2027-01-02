@@ -35,11 +35,15 @@ data class RuleWizard(
      */
     enum class Step { Start, Effect, Condition, Target, Review }
 
-    fun chooseEffect(effect: RuleEffect): RuleWizard = copy(effect = effect)
+    fun chooseEffect(effect: RuleEffect): RuleWizard = copy(
+        effect = effect,
+        target = if (target != null && ContextRuleAuthoring.isUnsupportedBudgetTarget(effect, target)) RuleTarget.Everything else target,
+    )
 
     fun chooseCondition(condition: Condition): RuleWizard = copy(condition = condition)
 
-    fun chooseTarget(target: RuleTarget): RuleWizard = copy(target = target)
+    fun chooseTarget(target: RuleTarget): RuleWizard =
+        if (effect != null && ContextRuleAuthoring.isUnsupportedBudgetTarget(effect, target)) this else copy(target = target)
 
     /** Leave the gallery and start the three-question flow from the top. */
     fun buildYourOwn(): RuleWizard = copy(step = Step.Effect)
@@ -80,6 +84,7 @@ data class RuleWizard(
         val condition = condition ?: return null
         val target = target ?: return null
         if (name.isBlank()) return null
+        if (ContextRuleAuthoring.isUnsupportedBudgetTarget(effect, target)) return null
         return ContextRule(
             id = id,
             name = name,

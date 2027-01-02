@@ -72,10 +72,19 @@ class InboxActivity : ParentGatedActivity() {
         val request = pendingRecovery
         pendingRecovery = null
         if (result.resultCode != Activity.RESULT_OK || request == null) return@registerForActivityResult
+        if (result.data?.getStringExtra(PinActivity.EXTRA_VERIFIED_BY) != PinActivity.METHOD_PIN) {
+            // A biometric, recovery-code or untagged RESULT_OK never approves (#442).
+            return@registerForActivityResult
+        }
+        // Rotation or a delayed result must not approve a nonce that was since
+        // replaced, withdrawn or already used (#442).
+        val stillCurrent = pinRecovery.incomingRequest(request.childDevice)
+            ?.takeIf { it.nonce == request.nonce }
+            ?: return@registerForActivityResult
         // The approving parent's own PIN just verified on this phone — that
         // re-entry is the human factor behind the approval being published
         // now (docs/PIN-RECOVERY.md).
-        pinRecovery.approve(request) { nonce, target ->
+        pinRecovery.approve(stillCurrent) { nonce, target ->
             sync.publishPinRecoveryApproval(nonce, target)
         }
         decisionBanner = Banner(
@@ -91,6 +100,7 @@ class InboxActivity : ParentGatedActivity() {
         if (isParentPhone) {
             inbox = InboxStore(this)
             pinRecovery = PinRecoveryHandler(this)
+            pendingRecovery = savedInstanceState?.let(::incomingRecoveryFromBundle)
         } else {
             // So a second parent phone sees that this one has already answered.
             coordinator = RequestCoordinator(this, onDecided = sync::publishDecision)
@@ -99,22 +109,114 @@ class InboxActivity : ParentGatedActivity() {
         showColumn(column)
     }
 
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingRecovery?.let {
+            outState.putString(KEY_PENDING_NONCE, it.nonce)
+            outState.putString(KEY_PENDING_CHILD, it.childDevice)
+            outState.putString(KEY_PENDING_NAME, it.childName)
+            outState.putLong(KEY_PENDING_RECEIVED, it.receivedAt.toEpochMilli())
+        }
+    }
+
+    private fun incomingRecoveryFromBundle(state: android.os.Bundle): PinRecoveryStore.IncomingRequest? {
+        val nonce = state.getString(KEY_PENDING_NONCE) ?: return null
+        val child = state.getString(KEY_PENDING_CHILD) ?: return null
+        val name = state.getString(KEY_PENDING_NAME) ?: return null
+        if (!state.containsKey(KEY_PENDING_RECEIVED)) return null
+        return PinRecoveryStore.IncomingRequest(
+            nonce = nonce,
+            childDevice = child,
+            childName = name,
+            receivedAt = java.time.Instant.ofEpochMilli(state.getLong(KEY_PENDING_RECEIVED)),
+        )
+    }
+
     override fun onGatedContentVisible() {
         if (isParentPhone) {
             renderParent()
+            lastPollUptimeMs = android.os.SystemClock.uptimeMillis()
             sync.pollNow {
-                runOnUiThread { if (!isFinishing && !isDestroyed) renderParent() }
+                runOnUiThread { if (!isFinishing && !isDestroyed) refreshIfChanged() }
             }
         } else {
             renderLocal()
         }
+        startLiveRefresh()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        stopLiveRefresh()
+    }
+
+    // Live refresh while the screen is open: an open Inbox used to stay frozen
+    // on stale cards until left and reopened (#416).
+    private val liveHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var liveRunning = false
+    private var lastFingerprint = ""
+    private var lastPollUptimeMs = 0L
+
+    private val liveTick = object : Runnable {
+        override fun run() {
+            refreshIfChanged()
+            if (isParentPhone && !isFinishing) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val pollEveryMs = resources.getInteger(R.integer.inbox_live_poll_interval_ms).toLong()
+                if (now - lastPollUptimeMs >= pollEveryMs) {
+                    lastPollUptimeMs = now
+                    sync.pollNow {
+                        runOnUiThread { if (!isFinishing && !isDestroyed) refreshIfChanged() }
+                    }
+                }
+            }
+            if (liveRunning) {
+                liveHandler.postDelayed(this, refreshIntervalMs())
+            }
+        }
+    }
+
+    private fun refreshIntervalMs(): Long =
+        resources.getInteger(R.integer.inbox_live_refresh_interval_ms).toLong()
+
+    private fun startLiveRefresh() {
+        liveRunning = true
+        liveHandler.removeCallbacks(liveTick)
+        liveHandler.postDelayed(liveTick, refreshIntervalMs())
+    }
+
+    private fun stopLiveRefresh() {
+        liveRunning = false
+        liveHandler.removeCallbacks(liveTick)
+    }
+
+    private fun currentFingerprint(): String {
+        val now = Instant.now()
+        return if (isParentPhone) {
+            val requests = inbox.all(now).joinToString("|") {
+                "${it.id}:${it.state}:${it.decisionNote}:${it.isOpenAt(now)}"
+            }
+            val recoveries = pinRecovery.incomingRequests().joinToString(",") { it.nonce }
+            "$requests#$recoveries"
+        } else {
+            coordinator.all(now).joinToString("|") { "${it.id}:${it.state}:${now.isBefore(it.expiresAt)}" }
+        }
+    }
+
+    private fun refreshIfChanged() {
+        if (isFinishing || isDestroyed || !::column.isInitialized) return
+        val fingerprint = currentFingerprint()
+        if (fingerprint == lastFingerprint) return
+        if (isParentPhone) renderParent() else renderLocal()
     }
 
     // ---------- on the managed phone: answers apply here, now ----------
 
     private fun renderLocal() {
+        lastFingerprint = currentFingerprint()
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.inbox_title)))
+        decisionBanner?.let { column.addView(infoBanner(it.text, it.ok)) }
 
         // Each render gets its own list container: a Background.load result from
         // an earlier render (for example the one the PIN callback starts right
@@ -177,12 +279,17 @@ class InboxActivity : ParentGatedActivity() {
      */
     private fun decideLocal(id: RequestId, approve: Boolean) {
         decisionDialog(if (approve) R.string.inbox_approve else R.string.inbox_deny) { text ->
-            if (approve) {
-                coordinator.approve(id, text)
-                // Apply at once so the extra time is usable immediately.
-                AppRegistry.ruleMutationSink.rulesChanged()
+            val settled = if (approve) coordinator.approve(id, text) else coordinator.deny(id, text)
+            decisionBanner = if (settled) {
+                if (approve) {
+                    // Apply at once so the extra time is usable immediately.
+                    AppRegistry.ruleMutationSink.rulesChanged()
+                    Banner(getString(R.string.inbox_answered_approved), ok = true)
+                } else {
+                    Banner(getString(R.string.inbox_answered_denied), ok = false)
+                }
             } else {
-                coordinator.deny(id, text)
+                Banner(getString(R.string.inbox_already_answered), ok = false)
             }
             renderLocal()
         }
@@ -191,6 +298,7 @@ class InboxActivity : ParentGatedActivity() {
     // ---------- on a parent's phone: answers are messages to the child's phone ----------
 
     private fun renderParent() {
+        lastFingerprint = currentFingerprint()
         column.removeAllViews()
         column.addView(screenTitle(getString(R.string.inbox_title)))
 
@@ -312,17 +420,23 @@ class InboxActivity : ParentGatedActivity() {
 
         decisionDialog(label) { text ->
             val note = text.trim().takeIf(String::isNotEmpty)
-            settleRequest(inbox, sync, request, state, note = note)
-            // Stays on screen until the next render is gone past: the answer
-            // was acted on, and the words say where it went (P5.12).
-            decisionBanner = Banner(
-                if (state == RequestState.APPROVED) {
-                    getString(R.string.inbox_answered_approved)
-                } else {
-                    getString(R.string.inbox_answered_denied)
-                },
-                ok = state == RequestState.APPROVED,
-            )
+            val settled = settleRequest(inbox, sync, request, state, note = note)
+            decisionBanner = if (settled) {
+                // Stays on screen until the next render is gone past: the answer
+                // was acted on, and the words say where it went (P5.12).
+                Banner(
+                    if (state == RequestState.APPROVED) {
+                        getString(R.string.inbox_answered_approved)
+                    } else {
+                        getString(R.string.inbox_answered_denied)
+                    },
+                    ok = state == RequestState.APPROVED,
+                )
+            } else {
+                // Another parent answered it first, or it expired: never claim
+                // or record this parent's tap as the decision (#416).
+                Banner(getString(R.string.inbox_already_answered), ok = false)
+            }
             renderParent()
         }
     }
@@ -356,7 +470,7 @@ class InboxActivity : ParentGatedActivity() {
                     setText(R.string.inbox_recovery_approve)
                     setOnClickListener {
                         pendingRecovery = request
-                        pinVerified.launch(PinActivity.intent(this@InboxActivity))
+                        pinVerified.launch(PinActivity.intent(this@InboxActivity, verifyOnly = true))
                     }
                 },
             )
@@ -373,6 +487,10 @@ class InboxActivity : ParentGatedActivity() {
 
         /** When no name was announced, this much of the device id stands in. */
         private const val DEVICE_ID_FALLBACK_LENGTH = 8
+        private const val KEY_PENDING_NONCE = "pendingPinRecoveryNonce"
+        private const val KEY_PENDING_CHILD = "pendingPinRecoveryChild"
+        private const val KEY_PENDING_NAME = "pendingPinRecoveryName"
+        private const val KEY_PENDING_RECEIVED = "pendingPinRecoveryReceived"
 
         fun intent(context: Context) = Intent(context, InboxActivity::class.java)
     }

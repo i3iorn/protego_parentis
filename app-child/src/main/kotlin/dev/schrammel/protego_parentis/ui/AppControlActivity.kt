@@ -268,16 +268,26 @@ class AppControlActivity : RuleScopedActivity() {
                 setText(R.string.apps_network_blocked)
                 isChecked = app.pkg.value in snapshot?.networkBlockedPackages.orEmpty()
                 isEnabled = canEdit
-                setOnCheckedChangeListener { _, offline ->
+                setOnCheckedChangeListener { box, offline ->
+                    if (restoringNetworkBox) return@setOnCheckedChangeListener
                     val store = policyRuleStore(this@AppControlActivity, target)
-                    val current = store.read() ?: return@setOnCheckedChangeListener
-                    val updated = if (offline) {
-                        current.networkBlockedPackages + app.pkg.value
-                    } else {
-                        current.networkBlockedPackages - app.pkg.value
+                    val current = store.read()
+                    val written = current?.let {
+                        val updated = if (offline) {
+                            it.networkBlockedPackages + app.pkg.value
+                        } else {
+                            it.networkBlockedPackages - app.pkg.value
+                        }
+                        it.copy(networkBlockedPackages = updated)
                     }
-                    val written = current.copy(networkBlockedPackages = updated)
-                    store.write(written)
+                    if (written == null || !store.write(written)) {
+                        // Revert visually without re-entering this listener (#417).
+                        restoringNetworkBox = true
+                        box.isChecked = !offline
+                        restoringNetworkBox = false
+                        toast(R.string.app_limits_save_failed)
+                        return@setOnCheckedChangeListener
+                    }
                     rowState = rowState.copy(snapshot = written)
                     Audit.record(
                         context = this@AppControlActivity,
@@ -351,6 +361,8 @@ class AppControlActivity : RuleScopedActivity() {
 
     internal fun blockRuleId(pkg: PackageName) = blockRuleIdFor(pkg)
 
+    private var restoringNetworkBox: Boolean = false
+
     private fun decide(app: AppInfo, blocked: Boolean, wasNew: Boolean) {
             if (wasNew && !canEdit) {
                 requestUnlock { decide(app, blocked, wasNew) }
@@ -370,7 +382,12 @@ class AppControlActivity : RuleScopedActivity() {
         } else {
             null
         }
-        if (rule != null) store.upsert(rule) else store.delete(id)
+        val ok = if (rule != null) store.upsert(rule) else store.delete(id)
+        if (!ok) {
+            toast(R.string.app_limits_save_failed)
+            render()
+            return
+        }
         rowState = rowState.withRule(id, rule)
         Audit.record(
             context = this,
