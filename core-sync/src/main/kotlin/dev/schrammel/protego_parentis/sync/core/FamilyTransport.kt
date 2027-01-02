@@ -91,7 +91,43 @@ interface FamilyTransport {
 
     /** Everything published since [since]. */
     fun poll(since: Instant): TransportResult<List<String>>
+
+    /**
+     * Poll with a server-anchored cursor (ntfy message id / server time), returning
+     * the server-side markers of what was read so the caller never has to write
+     * its local post-apply wall clock as the next relay `since` cursor.
+     *
+     * Default implementation delegates to [poll] so existing transports and
+     * test fakes keep working; [PollBatch] without server markers tells the
+     * caller to fall back to its legacy local-time cursor.
+     */
+    fun pollBatch(cursor: PollCursor): TransportResult<PollBatch> {
+        val sinceSec = (cursor.sinceTimeSeconds ?: 0L).coerceAtLeast(0L)
+        return when (val r = poll(Instant.ofEpochSecond(sinceSec))) {
+            is TransportResult.Failed -> r
+            is TransportResult.Ok -> TransportResult.Ok(PollBatch(envelopes = r.value))
+        }
+    }
 }
+
+/**
+ * Where a poll should resume on the relay, in the relay's own coordinates.
+ */
+data class PollCursor(
+    val sinceTimeSeconds: Long? = null,
+    val afterMessageId: String? = null,
+)
+
+/**
+ * One poll response plus the relay-side markers that say where it ended.
+ */
+data class PollBatch(
+    val envelopes: List<String>,
+    val lastMessageId: String? = null,
+    val lastMessageTimeSeconds: Long? = null,
+    val serverTimeSeconds: Long? = null,
+    val truncated: Boolean = false,
+)
 
 /**
  * Everything needed to reach a family, apart from the passphrase.

@@ -9,6 +9,7 @@ import dev.schrammel.protego_parentis.rules.RequestCoordinator
 import dev.schrammel.protego_parentis.security.KeystoreSigner
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_APP_VERSION
+import dev.schrammel.protego_parentis.sync.core.PollCursor
 import dev.schrammel.protego_parentis.sync.core.Admission
 import dev.schrammel.protego_parentis.sync.core.Admittance
 import dev.schrammel.protego_parentis.sync.core.DecryptResult
@@ -155,15 +156,20 @@ class SyncReceiver(
             }
 
             val client = Transports.of(settings)
-            // A little overlap on the window, because ntfy filters by whole
-            // seconds and a message published in the same second as the last poll
-            // would otherwise be missed. The replay guard removes the duplicates.
-            // A child-settable wall clock can leave lastPolledAt in the future;
-            // treating that as a valid cursor would poison `since` and ignore
-            // every poll until the real clock caught up.
-            val since = pollSince(config.lastPolledAt(), Instant.now())
+            val topic = settings.topic
+            val serverCursor = config.serverPollCursor(topic)
+            val cursor = if (serverCursor.afterMessageId != null || serverCursor.sinceTimeSeconds != null) {
+                PollCursor(
+                    sinceTimeSeconds = serverCursor.sinceTimeSeconds?.let {
+                        (it - POLL_OVERLAP_SECONDS).coerceAtLeast(0L)
+                    },
+                    afterMessageId = serverCursor.afterMessageId,
+                )
+            } else {
+                PollCursor(sinceTimeSeconds = pollSince(config.lastPolledAt(), Instant.now()).epochSecond)
+            }
 
-            when (val result = client.poll(since)) {
+            when (val result = client.pollBatch(cursor)) {
                 is TransportResult.Failed -> {
                     health.record(SyncHealthCheck.Stage.POLL, success = false)
                     // The message is a transport error, never message content.
@@ -180,14 +186,19 @@ class SyncReceiver(
 
                 is TransportResult.Ok -> {
                     health.record(SyncHealthCheck.Stage.POLL, success = true)
-                    val applied = result.value.count { envelope -> apply(key, envelope) }
-                    config.recordPolledAt(Instant.now())
+                    val batch = result.value
+                    val applied = batch.envelopes.count { envelope -> apply(key, envelope) }
+                    config.recordPollCursor(
+                        topic = topic,
+                        serverTimeSeconds = batch.lastMessageTimeSeconds ?: batch.serverTimeSeconds,
+                        messageId = batch.lastMessageId,
+                    )
                     replica.keepReplicaCurrent()
                     Diagnostics.record(
                         appContext,
                         DiagnosticEvent.SYNC_POLLED,
                         mapOf(
-                            "received" to result.value.size.toLong(),
+                            "received" to batch.envelopes.size.toLong(),
                             "applied" to applied.toLong(),
                         ),
                     )
@@ -395,10 +406,17 @@ internal const val POLL_CURSOR_FUTURE_TOLERANCE_SECONDS = 60L
  * one-shot commands like LOCK_NOW.
  */
 internal fun pollSince(lastPolledAt: Instant, now: Instant): Instant {
-    val anchor = if (lastPolledAt.isAfter(now.plusSeconds(POLL_CURSOR_FUTURE_TOLERANCE_SECONDS))) {
-        now
-    } else {
-        lastPolledAt
+    // NEVER return a future `since` — ntfy filters by server timestamp, so even a
+    // cursor 6–59s ahead of now (within the old 60s tolerance) asked ntfy for
+    // future messages, got an empty reply and recorded success, losing that slice.
+    if (lastPolledAt.epochSecond <= 0L) {
+        return now.minusSeconds(DEFAULT_POLL_LOOKBACK_SECONDS)
     }
-    return anchor.minusSeconds(POLL_OVERLAP_SECONDS)
+    if (lastPolledAt.isAfter(now)) {
+        return now.minusSeconds(POLL_OVERLAP_SECONDS)
+    }
+    return lastPolledAt.minusSeconds(POLL_OVERLAP_SECONDS)
 }
+
+/** First-ever poll lookback window (one hour of relay cache). */
+internal const val DEFAULT_POLL_LOOKBACK_SECONDS = 3600L

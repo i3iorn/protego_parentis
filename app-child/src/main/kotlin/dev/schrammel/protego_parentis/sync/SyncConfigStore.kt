@@ -9,6 +9,7 @@ import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.security.SecretVault
 import dev.schrammel.protego_parentis.sync.SyncSettings.Companion.DEFAULT_SERVER
+import dev.schrammel.protego_parentis.sync.core.PollCursor
 import dev.schrammel.protego_parentis.sync.core.FamilyToken
 import dev.schrammel.protego_parentis.sync.core.ReplayGuard
 import dev.schrammel.protego_parentis.sync.core.SeenMessage
@@ -134,15 +135,15 @@ class SyncConfigStore(
      * enrolled, so a family that moves together does not re-approve anybody.
      */
     fun move(token: FamilyToken) {
-        prefs.edit {
+        prefs.edit(commit = true) {
             putString(KEY_TRANSPORT, token.kind.name)
             putString(KEY_SERVER, token.serverUrl.trimEnd('/'))
-            putString(KEY_TOPIC, token.topic)
+            putString(KEY_TOPIC, token.topic.trim())
+            remove(KEY_LAST_POLL)
+            remove(KEY_LAST_POLL_SERVER_TIME)
+            remove(KEY_LAST_POLL_MSG_ID)
+            remove(KEY_LAST_POLL_TOPIC)
         }
-        // From now, not from the beginning of time. There is nothing at the new
-        // address from before this moment, and asking for everything ever would
-        // fetch whatever else has used that topic name.
-        recordPolledAt(Instant.now())
     }
 
     fun save(
@@ -178,6 +179,9 @@ class SyncConfigStore(
             if (topicChanged) {
                 remove(KEY_SEEN)
                 remove(KEY_REPLAY_FLOOR)
+                remove(KEY_LAST_POLL_SERVER_TIME)
+                remove(KEY_LAST_POLL_MSG_ID)
+                remove(KEY_LAST_POLL_TOPIC)
             }
         }
         if (stagedSealed != null) cachedPassphrase = stagedSealed to passphrase
@@ -471,6 +475,36 @@ class SyncConfigStore(
         prefs.edit { putLong(KEY_LAST_POLL, at.toEpochMilli()) }
     }
 
+    /** Server-anchored poll cursor for [topic], empty if last cursor was for another topic. */
+    fun serverPollCursor(topic: String): PollCursor {
+        if (prefs.getString(KEY_LAST_POLL_TOPIC, null) != topic) return PollCursor()
+        val serverTime = prefs.getLong(KEY_LAST_POLL_SERVER_TIME, 0L).takeIf { it > 0L }
+        val msgId = prefs.getString(KEY_LAST_POLL_MSG_ID, null)?.takeIf(String::isNotBlank)
+        return PollCursor(sinceTimeSeconds = serverTime, afterMessageId = msgId)
+    }
+
+    /**
+     * Records a completed poll's cursor in relay coordinates. Monotonic on
+     * server time for the same topic.
+     */
+    fun recordPollCursor(
+        topic: String,
+        serverTimeSeconds: Long?,
+        messageId: String?,
+        localNow: Instant = Instant.now(),
+    ) {
+        val existingForTopic = prefs.getString(KEY_LAST_POLL_TOPIC, null) == topic
+        prefs.edit(commit = true) {
+            putLong(KEY_LAST_POLL, localNow.toEpochMilli())
+            putString(KEY_LAST_POLL_TOPIC, topic)
+            if (serverTimeSeconds != null && serverTimeSeconds > 0L) {
+                val previous = if (existingForTopic) prefs.getLong(KEY_LAST_POLL_SERVER_TIME, 0L) else 0L
+                putLong(KEY_LAST_POLL_SERVER_TIME, maxOf(previous, serverTimeSeconds))
+            }
+            if (messageId != null) putString(KEY_LAST_POLL_MSG_ID, messageId)
+        }
+    }
+
     // ---------- heartbeat throttle ----------
 
     /**
@@ -587,6 +621,9 @@ class SyncConfigStore(
         const val KEY_SEEN = "seen_ids"
         const val KEY_REPLAY_FLOOR = "replay_floor"
         const val KEY_LAST_POLL = "last_poll"
+        const val KEY_LAST_POLL_SERVER_TIME = "last_poll_server_time"
+        const val KEY_LAST_POLL_MSG_ID = "last_poll_msg_id"
+        const val KEY_LAST_POLL_TOPIC = "last_poll_topic"
         const val KEY_LAST_HEARTBEAT = "last_heartbeat"
         const val KEY_LAST_ANNOUNCE = "last_announce"
         const val KEY_LAST_DIGEST = "last_digest"

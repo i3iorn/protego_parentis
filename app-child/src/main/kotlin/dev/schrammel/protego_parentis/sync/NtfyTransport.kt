@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.sync
 
 import android.util.Base64
 import android.util.Log
+import dev.schrammel.protego_parentis.sync.core.PollBatch
+import dev.schrammel.protego_parentis.sync.core.PollCursor
 import dev.schrammel.protego_parentis.sync.core.FamilyTransport
 import dev.schrammel.protego_parentis.sync.core.TransportFailureKind
 import dev.schrammel.protego_parentis.sync.core.TransportKind
@@ -73,9 +75,17 @@ class NtfyTransport(
      * than streaming. Anything that is not a message body we recognise is skipped
      * — the topic is public and will contain other traffic.
      */
-    override fun poll(since: Instant): TransportResult<List<String>> = try {
-        val seconds = since.epochSecond.coerceAtLeast(0)
-        val connection = open("$serverUrl/$topic/json?poll=1&since=$seconds", method = "GET")
+    override fun poll(since: Instant): TransportResult<List<String>> =
+        when (val r = pollBatch(PollCursor(sinceTimeSeconds = since.epochSecond))) {
+            is TransportResult.Failed -> r
+            is TransportResult.Ok -> TransportResult.Ok(r.value.envelopes)
+        }
+
+    override fun pollBatch(cursor: PollCursor): TransportResult<PollBatch> = try {
+        val sinceParam = cursor.afterMessageId?.takeIf(String::isNotBlank)?.let {
+            java.net.URLEncoder.encode(it, "UTF-8")
+        } ?: (cursor.sinceTimeSeconds ?: 0L).coerceAtLeast(0L).toString()
+        val connection = open("$serverUrl/$topic/json?poll=1&since=$sinceParam", method = "GET")
 
         val code = connection.responseCode
         if (code !in 200..299) {
@@ -83,15 +93,27 @@ class NtfyTransport(
             connection.disconnect()
             TransportResult.Failed("server returned $code", TransportFailureKind.HTTP_ERROR, code)
         } else {
-            val envelopes = connection.inputStream.bufferedReader().use(::readEnvelopes)
+            val serverTimeSeconds = parseServerTimeSeconds(connection.getHeaderField("Date"))
+            val serverTruncated = "true".equals(connection.getHeaderField("X-Messages-Truncated"), ignoreCase = true)
+            val batch = connection.inputStream.bufferedReader().use { reader ->
+                readPollBatch(reader, serverTruncated = serverTruncated, serverTimeSeconds = serverTimeSeconds)
+            }
             record(connection, code, phase = "poll", body = "")
             connection.disconnect()
-            TransportResult.Ok(envelopes)
+            TransportResult.Ok(batch)
         }
     } catch (e: Exception) {
         Log.d(TAG, "Poll failed", e)
         recordException(e, "poll")
         TransportResult.Failed(e.message ?: "could not reach the server", classify(e))
+    }
+
+    private fun parseServerTimeSeconds(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                .toInstant().epochSecond
+        }.getOrNull()
     }
 
     /** Sorts a caught exception into one of the handful of kinds worth telling apart. */
@@ -176,17 +198,22 @@ class NtfyTransport(
      * synthetic long line, without standing up a fake server for something
      * that is otherwise pure string handling.
      */
-    internal fun readEnvelopes(reader: BufferedReader): List<String> {
+    internal fun readEnvelopes(reader: BufferedReader): List<String> =
+        readPollBatch(reader).envelopes
+
+    /** As [readEnvelopes], also carrying the last server message id/time read. */
+    internal fun readPollBatch(
+        reader: BufferedReader,
+        serverTruncated: Boolean = false,
+        serverTimeSeconds: Long? = null,
+    ): PollBatch {
         val messages = mutableListOf<String>()
         var totalChars = 0
+        var lastId: String? = null
+        var lastTimeSeconds: Long? = null
         while (messages.size < MAX_MESSAGES_PER_POLL) {
             val line = when (val result = readBoundedLine(reader, MAX_LINE_CHARS)) {
                 LineResult.EndOfStream -> break
-                // Dropped without being parsed, same as before — just never
-                // held in full to begin with. Reading continues at the next
-                // line rather than aborting the whole poll, so one bad line
-                // (from a stranger's traffic on the same public topic) does
-                // not cost every legitimate message still queued behind it.
                 LineResult.TooLong -> continue
                 is LineResult.Ok -> result.line
             }
@@ -197,8 +224,20 @@ class NtfyTransport(
             if (totalChars + message.length > MAX_POLL_CHARS) break
             totalChars += message.length
             messages += message
+            val id = json.optString("id").takeIf(String::isNotBlank)
+            if (id != null) lastId = id
+            val timeNum = json.opt("time") as? Number
+            if (timeNum != null && timeNum.toDouble() > 0.0) {
+                lastTimeSeconds = timeNum.toDouble().toLong()
+            }
         }
-        return messages
+        return PollBatch(
+            envelopes = messages,
+            lastMessageId = lastId,
+            lastMessageTimeSeconds = lastTimeSeconds,
+            serverTimeSeconds = serverTimeSeconds,
+            truncated = serverTruncated || messages.size >= MAX_MESSAGES_PER_POLL,
+        )
     }
 
     /** What [readBoundedLine] found. */
