@@ -7,80 +7,136 @@ import dev.schrammel.protego_parentis.model.Heartbeat
 import java.time.Instant
 
 /**
- * The last thing a parent phone heard from the child device (TR-2).
+ * The last thing a parent phone heard from each child device (TR-2).
  *
- * Only the most recent one is kept. A history of heartbeats would be a record of
- * when the phone was switched on and off, which is a movement log by another name
- * and not something this product collects.
+ * Heartbeats, audit-tamper suspicion, silence-alert latches and shutdown markers
+ * are kept **per child** under `child:<deviceId>:` keys in one small store.
+ * Historically they were global (`latest`, `historySuspect`, ...), which made one
+ * child's audit chain or heartbeat masquerade as another's and let one child's
+ * tamper flag or silence state leak onto every other child. Per-child state
+ * keeps every comparison between two heartbeats on one device's own chain.
+ *
+ * Legacy un-prefixed keys are still read (and written only through the legacy
+ * properties kept for compatibility) so old tests and pre-upgrade data continue
+ * to read back cleanly. `latest = null` clears the whole file on leave.
  */
 class HeartbeatStore(context: Context) {
 
     private val prefs = context.applicationContext
         .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * Newest heartbeat from any child (legacy un-prefixed record included).
+     * Production heartbeat intake writes per-child keys via [recordHeartbeatFor].
+     */
     var latest: Heartbeat?
-        get() {
-            val sentAt = prefs.getLong(KEY_SENT_AT, 0L).takeIf { it > 0L } ?: return null
-            return Heartbeat(
-                sentAt = Instant.ofEpochMilli(sentAt),
-                policyVersion = prefs.getLong(KEY_VERSION, 0L),
-                batteryPercent = prefs.getInt(KEY_BATTERY, UNKNOWN_BATTERY),
-                managed = prefs.getBoolean(KEY_MANAGED, false),
-                usageAccessGranted = prefs.getBoolean(KEY_USAGE_ACCESS, false),
-                suspendedCount = prefs.getInt(KEY_SUSPENDED, 0),
-                historyHead = prefs.getString(KEY_HISTORY_HEAD, "") ?: "",
-                historyCount = prefs.getLong(KEY_HISTORY_COUNT, 0L),
+        get() = synchronized(LOCK) {
+            val candidates = listOfNotNull(
+                readHeartbeat(""),
+                childIdsWithHeartbeats().mapNotNull { readHeartbeat(childPrefix(it)) }
+                    .maxByOrNull { it.sentAt },
             )
+            candidates.maxByOrNull { it.sentAt }
         }
-        // Synchronized on LOCK: the out-of-order guard below reads the current
-        // value and only then decides whether to write, and two heartbeats can
-        // arrive close together on the sync executor. Without a lock, both could
-        // pass the check against the same stale "known" before either commits,
-        // and whichever wrote second — not necessarily the newer one — would win.
         set(value) = synchronized(LOCK) {
             if (value == null) {
-                prefs.edit { clear() }
+                prefs.edit(commit = true) { clear() }
                 return@synchronized
             }
-            // Out-of-order arrival is normal: the poll window overlaps, and ntfy
-            // does not promise ordering. Keeping the newest is what makes "how long
-            // has it been quiet" mean anything.
-            val known = latest
+            val known = readHeartbeat("")
             if (known != null && value.sentAt.isBefore(known.sentAt)) return@synchronized
-
-            prefs.edit {
-                putLong(KEY_SENT_AT, value.sentAt.toEpochMilli())
-                putLong(KEY_VERSION, value.policyVersion)
-                putInt(KEY_BATTERY, value.batteryPercent)
-                putBoolean(KEY_MANAGED, value.managed)
-                putBoolean(KEY_USAGE_ACCESS, value.usageAccessGranted)
-                putInt(KEY_SUSPENDED, value.suspendedCount)
-                putString(KEY_HISTORY_HEAD, value.historyHead)
-                putLong(KEY_HISTORY_COUNT, value.historyCount)
-            }
+            writeHeartbeat("", value)
         }
 
+    /** The newest stored heartbeat for [childId], or null if none stored for it. */
+    fun latestFor(childId: String?): Heartbeat? =
+        if (childId == null) latest else readHeartbeat(childPrefix(childId))
+
     /**
-     * Records that the phone said it was switching off (LOC-4).
+     * Stores [value] as [childId]'s latest heartbeat if not older than the one
+     * already held for that same child.
      *
-     * Stored as a fact about the last heartbeat rather than as a state of its own:
-     * the parent's screen already says "we have not heard from this phone", and a
-     * shutdown is that with a reason, which is the difference between a parent
-     * worrying and a parent shrugging.
+     * Returns true when stored, false when dropped as out-of-order. Callers use
+     * that to avoid resetting a per-child alert latch on a heartbeat that was
+     * never actually written.
+     */
+    fun recordHeartbeatFor(childId: String, value: Heartbeat): Boolean = synchronized(LOCK) {
+        val known = readHeartbeat(childPrefix(childId))
+        if (known != null && value.sentAt.isBefore(known.sentAt)) return@synchronized false
+        writeHeartbeat(childPrefix(childId), value)
+        true
+    }
+
+    /** Child device ids that have a stored per-child heartbeat. */
+    fun childIdsWithHeartbeats(): Set<String> =
+        prefs.all.keys.mapNotNull { key ->
+            if (key.startsWith(CHILD_KEY_PREFIX) && key.endsWith(":$KEY_SENT_AT")) {
+                key.removePrefix(CHILD_KEY_PREFIX).removeSuffix(":$KEY_SENT_AT")
+            } else {
+                null
+            }
+        }.toSet()
+
+    fun setHistorySuspectFor(childId: String, suspect: Boolean) {
+        prefs.edit(commit = true) {
+            putBoolean(childPrefix(childId) + KEY_HISTORY_SUSPECT, suspect)
+        }
+    }
+
+    /**
+     * Clears [childId]'s audit-tamper suspicion on re-approval (and any legacy
+     * global flag left by an older build).
+     */
+    fun clearHistorySuspect(childId: String) {
+        prefs.edit(commit = true) {
+            putBoolean(childPrefix(childId) + KEY_HISTORY_SUSPECT, false)
+            remove(KEY_HISTORY_SUSPECT)
+        }
+    }
+
+    fun historySuspectFor(childId: String): Boolean =
+        prefs.getBoolean(childPrefix(childId) + KEY_HISTORY_SUSPECT, false)
+
+    fun setSilenceAlertedFor(childId: String, alerted: Boolean) {
+        prefs.edit(commit = true) {
+            putBoolean(childPrefix(childId) + KEY_ALERTED, alerted)
+        }
+    }
+
+    fun silenceAlertedFor(childId: String): Boolean =
+        prefs.getBoolean(childPrefix(childId) + KEY_ALERTED, false)
+
+    fun recordStoppedFor(childId: String, at: Instant) {
+        prefs.edit(commit = true) { putLong(childPrefix(childId) + KEY_STOPPED_AT, at.toEpochMilli()) }
+    }
+
+    fun stoppedAtFor(childId: String): Instant? =
+        prefs.instantOrNull(childPrefix(childId) + KEY_STOPPED_AT)
+            ?: prefs.instantOrNull(KEY_STOPPED_AT)
+
+    fun stoppedAfterLastHeartbeatFor(childId: String): Boolean {
+        val stopped = stoppedAtFor(childId) ?: return false
+        val heard = latestFor(childId)?.sentAt ?: return true
+        return !stopped.isBefore(heard)
+    }
+
+    /**
+     * Records that the phone said it was switching off (LOC-4). Kept for callers
+     * that do not carry a device id; production intake uses [recordStoppedFor].
      */
     fun recordStopped(at: Instant) {
         prefs.edit { putLong(KEY_STOPPED_AT, at.toEpochMilli()) }
     }
 
-    /** When the phone last said it was switching off, if it did. */
+    /** When any child last said it was switching off, if one did. */
     val stoppedAt: Instant?
         get() = prefs.instantOrNull(KEY_STOPPED_AT)
+            ?: childIdsInAnyKey(KEY_STOPPED_AT)
+                .mapNotNull { prefs.instantOrNull(childPrefix(it) + KEY_STOPPED_AT) }
+                .maxOrNull()
 
     /**
-     * Whether the last thing heard was a shutdown.
-     *
-     * A heartbeat after the shutdown means the phone came back, so the goodbye is
-     * spent and the silence that follows is ordinary silence again.
+     * Whether the last thing heard was a shutdown (legacy view).
      */
     fun stoppedAfterLastHeartbeat(): Boolean {
         val stopped = stoppedAt ?: return false
@@ -89,31 +145,81 @@ class HeartbeatStore(context: Context) {
     }
 
     /**
-     * Whether the child's history has stopped adding up.
-     *
-     * Sticky once set. A rewritten record is not made honest again by the next
-     * honest entry, and clearing this on the following heartbeat would hand back
-     * exactly what the check exists to catch. Cleared only by re-approving the
-     * device, which is a person deciding to trust it again.
+     * Legacy compatibility flag: reads true when the legacy key or any per-child
+     * tamper flag is set. Setting false clears both; setting true sets the legacy
+     * key (for tests).
      */
     var historySuspect: Boolean
-        get() = prefs.getBoolean(KEY_HISTORY_SUSPECT, false)
-        set(value) = prefs.edit { putBoolean(KEY_HISTORY_SUSPECT, value) }
+        get() = prefs.getBoolean(KEY_HISTORY_SUSPECT, false) ||
+            childIdsInAnyKey(KEY_HISTORY_SUSPECT)
+                .any { prefs.getBoolean(childPrefix(it) + KEY_HISTORY_SUSPECT, false) }
+        set(value) = prefs.edit(commit = true) {
+            if (value) {
+                putBoolean(KEY_HISTORY_SUSPECT, true)
+            } else {
+                remove(KEY_HISTORY_SUSPECT)
+                childIdsInAnyKey(KEY_HISTORY_SUSPECT).forEach {
+                    remove(childPrefix(it) + KEY_HISTORY_SUSPECT)
+                }
+            }
+        }
 
-    /**
-     * Whether a "this phone has gone quiet" alert has already been raised for the
-     * current stretch of silence, so it fires once rather than every fifteen
-     * minutes until somebody looks at their phone.
-     */
     var silenceAlerted: Boolean
         get() = prefs.getBoolean(KEY_ALERTED, false)
-        set(value) = prefs.edit { putBoolean(KEY_ALERTED, value) }
+        set(value) = prefs.edit(commit = true) {
+            putBoolean(KEY_ALERTED, value)
+            if (!value) {
+                childIdsInAnyKey(KEY_ALERTED).forEach { remove(childPrefix(it) + KEY_ALERTED) }
+            }
+        }
+
+    private fun childIdsInAnyKey(suffixKey: String): Set<String> {
+        val tail = ":$suffixKey"
+        val prefix = CHILD_KEY_PREFIX
+        return prefs.all.keys.mapNotNull { key ->
+            if (key.startsWith(prefix) && key.endsWith(tail)) {
+                key.removePrefix(prefix).removeSuffix(tail)
+            } else {
+                null
+            }
+        }.toSet()
+    }
+
+    private fun childPrefix(childId: String) = "$CHILD_KEY_PREFIX$childId:"
+
+    private fun readHeartbeat(prefix: String): Heartbeat? {
+        val sentAt = prefs.getLong(prefix + KEY_SENT_AT, 0L).takeIf { it > 0L } ?: return null
+        return Heartbeat(
+            sentAt = Instant.ofEpochMilli(sentAt),
+            policyVersion = prefs.getLong(prefix + KEY_VERSION, 0L),
+            batteryPercent = prefs.getInt(prefix + KEY_BATTERY, UNKNOWN_BATTERY),
+            managed = prefs.getBoolean(prefix + KEY_MANAGED, false),
+            usageAccessGranted = prefs.getBoolean(prefix + KEY_USAGE_ACCESS, false),
+            suspendedCount = prefs.getInt(prefix + KEY_SUSPENDED, 0),
+            historyHead = prefs.getString(prefix + KEY_HISTORY_HEAD, "") ?: "",
+            historyCount = prefs.getLong(prefix + KEY_HISTORY_COUNT, 0L),
+        )
+    }
+
+    private fun writeHeartbeat(prefix: String, value: Heartbeat) {
+        prefs.edit(commit = true) {
+            putLong(prefix + KEY_SENT_AT, value.sentAt.toEpochMilli())
+            putLong(prefix + KEY_VERSION, value.policyVersion)
+            putInt(prefix + KEY_BATTERY, value.batteryPercent)
+            putBoolean(prefix + KEY_MANAGED, value.managed)
+            putBoolean(prefix + KEY_USAGE_ACCESS, value.usageAccessGranted)
+            putInt(prefix + KEY_SUSPENDED, value.suspendedCount)
+            putString(prefix + KEY_HISTORY_HEAD, value.historyHead)
+            putLong(prefix + KEY_HISTORY_COUNT, value.historyCount)
+        }
+    }
 
     private companion object {
         /** Shared across instances: every screen constructs its own store. */
         val LOCK = Any()
 
         const val FILE_NAME = "heartbeat"
+        const val CHILD_KEY_PREFIX = "child:"
         const val UNKNOWN_BATTERY = -1
 
         const val KEY_SENT_AT = "sentAt"

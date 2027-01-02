@@ -30,15 +30,17 @@ class SyncBackendActivityAuthSelectionTest {
     @Before
     fun setUp() {
         ParentSession.unlock()
-        SyncConfigStore(context).join(
-            FamilyToken(TransportKind.NTFY, "https://127.0.0.1:1", "backend-test"),
-            "secret",
-        )
-        // Robolectric has no AndroidKeyStore, so SecretVault.seal fails. Put a
-        // dummy sealed value and prime the store's process cache for it so every
-        // load() in the screen sees the family as configured.
+        // Robolectric has no AndroidKeyStore, so SecretVault.seal fails and join refuses
+        // partial state. Seed the file directly with a dummy sealed value and prime
+        // the process cache so every load() in the screen sees the family configured.
         context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE)
-            .edit { putString(SyncConfigStore.KEY_PASSPHRASE_SEALED, "sealed-secret") }
+            .edit {
+                putBoolean(SyncConfigStore.KEY_ENABLED, true)
+                putString(SyncConfigStore.KEY_TRANSPORT, TransportKind.NTFY.name)
+                putString(SyncConfigStore.KEY_SERVER, "https://127.0.0.1:1")
+                putString(SyncConfigStore.KEY_TOPIC, "backend-test")
+                putString(SyncConfigStore.KEY_PASSPHRASE_SEALED, "sealed-secret")
+            }
         val cached = SyncConfigStore::class.java.getDeclaredField("cachedPassphrase")
         cached.isAccessible = true
         cached.set(null, "sealed-secret" to "secret")

@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -63,15 +64,25 @@ class ParentPollWorker(
         sync.announceSelf()
 
         val finished = CountDownLatch(1)
-        sync.pollNow { finished.countDown() }
+        val outcome = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        sync.pollNow { summary ->
+            outcome.set(summary)
+            finished.countDown()
+        }
 
-        return if (finished.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            checkForSilence(context)
-            Result.success()
-        } else {
+        return if (!finished.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             // A stuck network call, not a permanent failure. Let WorkManager back
             // off and try again rather than giving up on this phone entirely.
             Result.retry()
+        } else if (outcome.get() == SyncReceiver.RESULT_RATE_LIMITED ||
+            SyncConfigStore(context).rateLimitedUntil() != null
+        ) {
+            // 429 / Retry-After active: let WorkManager retry with its backoff
+            // rather than reporting a fresh sync or hammering immediately.
+            Result.retry()
+        } else {
+            checkForSilence(context)
+            Result.success()
         }
     }
 
@@ -84,14 +95,39 @@ class ParentPollWorker(
      */
     private fun checkForSilence(context: Context) {
         val store = HeartbeatStore(context)
+        val now = Instant.now()
+        val children = RosterStore(context).children()
+
+        if (children.isNotEmpty()) {
+            // Per-child checks: one child's silence or heartbeat state never
+            // masks or impersonates another child's (#483).
+            children.forEach { child ->
+                val childId = child.id.value
+                checkOneChildSilence(context, store, childId, now)
+            }
+            return
+        }
+
+        checkOneChildSilence(context, store, null, now)
+    }
+
+    private fun checkOneChildSilence(
+        context: Context,
+        store: HeartbeatStore,
+        childId: String?,
+        now: Instant,
+    ) {
         val problems = IntegrityRules.problems(
-            heartbeat = store.latest,
-            now = Instant.now(),
-            historyRewritten = store.historySuspect,
+            heartbeat = if (childId != null) store.latestFor(childId) else store.latest,
+            now = now,
+            historyRewritten = if (childId != null) store.historySuspectFor(childId) else store.historySuspect,
         )
+        val isAlerted = if (childId != null) store.silenceAlertedFor(childId) else store.silenceAlerted
 
         val worth = when {
-            IntegrityProblem.SILENT in problems -> if (store.stoppedAfterLastHeartbeat()) {
+            IntegrityProblem.SILENT in problems -> if (
+                if (childId != null) store.stoppedAfterLastHeartbeatFor(childId) else store.stoppedAfterLastHeartbeat()
+            ) {
                 // Not silence: the phone said goodbye. Worth telling a parent
                 // once, because "switched off" and "gone quiet" call for very
                 // different responses.
@@ -106,15 +142,15 @@ class ParentPollWorker(
         }
 
         if (worth == null) {
-            store.silenceAlerted = false
+            if (childId != null) store.setSilenceAlertedFor(childId, false) else store.silenceAlerted = false
             return
         }
         // Once per stretch, not once per poll. An alert that repeats every fifteen
         // minutes for a phone that is simply flat teaches a parent to dismiss it
         // without reading, which is the opposite of what this is for.
-        if (store.silenceAlerted) return
+        if (isAlerted) return
 
-        store.silenceAlerted = true
+        if (childId != null) store.setSilenceAlertedFor(childId, true) else store.silenceAlerted = true
         RequestNotifier(context).notifyDeviceSilent(context.getString(worth))
     }
 
@@ -122,6 +158,7 @@ class ParentPollWorker(
         private const val NAME = "parent-poll"
         private const val TIMEOUT_SECONDS = 45L
         private const val INTERVAL_MINUTES = 15L
+        private const val BACKOFF_SECONDS = 30L
 
         /** Idempotent: safe to call on every launch. */
         fun schedule(context: Context) {
@@ -133,11 +170,27 @@ class ParentPollWorker(
                 PeriodicWorkRequestBuilder<ParentPollWorker>(
                     INTERVAL_MINUTES,
                     TimeUnit.MINUTES,
-                ).setConstraints(
+                ).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS).setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build(),
                 ).build(),
+            )
+        }
+
+        /** Enqueues one immediate reconciliation poll (coalesced if already queued). */
+        fun pollSoon(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$NAME-now",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<ParentPollWorker>()
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiredNetworkType(NetworkType.CONNECTED)
+                            .build(),
+                    )
+                    .build(),
             )
         }
 

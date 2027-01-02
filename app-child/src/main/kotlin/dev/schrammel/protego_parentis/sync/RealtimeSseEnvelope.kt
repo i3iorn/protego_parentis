@@ -36,6 +36,8 @@ object RealtimeSseEnvelope {
         val json = runCatching { JSONObject(line.removePrefix(DATA_PREFIX).trim()) }.getOrNull()
             ?: return null
         if (json.optString(FIELD_EVENT) != EVENT_MESSAGE) return null
+        val att = json.opt("attachment")
+        if (att != null && att != JSONObject.NULL) return null
         return json.optString(FIELD_MESSAGE).takeIf(String::isNotBlank)
     }
 }

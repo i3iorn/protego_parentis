@@ -16,7 +16,15 @@ import dev.schrammel.protego_parentis.sync.core.TransportKind
  */
 object Transports {
 
-    fun of(settings: SyncSettings): FamilyTransport = when (settings.transport) {
-        TransportKind.NTFY -> NtfyTransport(settings.serverUrl, settings.topic, settings.credentials)
+    /** Test-only seam so transport callers never hit a real relay in Robolectric. */
+    @Volatile private var factoryForTests: ((SyncSettings) -> FamilyTransport)? = null
+
+    fun useFactoryForTests(factory: ((SyncSettings) -> FamilyTransport)?) {
+        factoryForTests = factory
     }
+
+    fun of(settings: SyncSettings): FamilyTransport =
+        factoryForTests?.invoke(settings) ?: when (settings.transport) {
+            TransportKind.NTFY -> NtfyTransport(settings.serverUrl, settings.topic, settings.credentials)
+        }
 }

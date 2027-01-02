@@ -2,6 +2,8 @@ package dev.schrammel.protego_parentis.sync
 
 import android.util.Base64
 import android.util.Log
+import dev.schrammel.protego_parentis.sync.core.PollBatch
+import dev.schrammel.protego_parentis.sync.core.PollCursor
 import dev.schrammel.protego_parentis.sync.core.FamilyTransport
 import dev.schrammel.protego_parentis.sync.core.TransportFailureKind
 import dev.schrammel.protego_parentis.sync.core.TransportKind
@@ -51,13 +53,34 @@ class NtfyTransport(
         connection.outputStream.use { it.write(envelope.toByteArray(Charsets.UTF_8)) }
 
         val code = connection.responseCode
-        record(connection, code, phase = "publish")
-        connection.disconnect()
-
-        if (code in 200..299) {
-            TransportResult.Ok(Unit)
+        if (code !in 200..299) {
+            val errorBody = readBoundedText(connection.errorStream, MAX_ERROR_BODY_CHARS)
+            record(connection, code, phase = "publish", body = errorBody)
+            val failure = buildHttpFailure(
+                code = code,
+                retryAfterHeader = connection.getHeaderField("Retry-After"),
+                rateLimitResetHeader = connection.getHeaderField("RateLimit-Reset"),
+                errorBody = errorBody,
+            )
+            connection.disconnect()
+            failure
         } else {
-            TransportResult.Failed("server returned $code", TransportFailureKind.HTTP_ERROR, code)
+            val responseBody = connection.inputStream.use { readBoundedText(it, MAX_PUBLISH_RESPONSE_CHARS) }
+            record(connection, code, phase = "publish", body = responseBody)
+            connection.disconnect()
+            // ntfy converts an oversized body into a downloadable attachment and
+            // still answers HTTP 200. The POST response JSON carries an
+            // `attachment` object then — that is NOT a delivered message, so it
+            // must be reported as a publish failure and never clear pending ops.
+            if (isAttachmentConversion(responseBody)) {
+                TransportResult.Failed(
+                    "relay stored body as attachment instead of message",
+                    TransportFailureKind.HTTP_ERROR,
+                    code,
+                )
+            } else {
+                TransportResult.Ok(Unit)
+            }
         }
     } catch (e: Exception) {
         // Offline is the normal case, not an error worth shouting about.
@@ -73,25 +96,114 @@ class NtfyTransport(
      * than streaming. Anything that is not a message body we recognise is skipped
      * — the topic is public and will contain other traffic.
      */
-    override fun poll(since: Instant): TransportResult<List<String>> = try {
-        val seconds = since.epochSecond.coerceAtLeast(0)
-        val connection = open("$serverUrl/$topic/json?poll=1&since=$seconds", method = "GET")
+    override fun poll(since: Instant): TransportResult<List<String>> =
+        when (val r = pollBatch(PollCursor(sinceTimeSeconds = since.epochSecond))) {
+            is TransportResult.Failed -> r
+            is TransportResult.Ok -> TransportResult.Ok(r.value.envelopes)
+        }
+
+    override fun pollBatch(cursor: PollCursor): TransportResult<PollBatch> = try {
+        val sinceParam = cursor.afterMessageId?.takeIf(String::isNotBlank)?.let {
+            java.net.URLEncoder.encode(it, "UTF-8")
+        } ?: (cursor.sinceTimeSeconds ?: 0L).coerceAtLeast(0L).toString()
+        val connection = open("$serverUrl/$topic/json?poll=1&since=$sinceParam", method = "GET")
 
         val code = connection.responseCode
         if (code !in 200..299) {
-            record(connection, code, phase = "poll")
+            val errorBody = readBoundedText(connection.errorStream, MAX_ERROR_BODY_CHARS)
+            record(connection, code, phase = "poll", body = errorBody)
+            val failure = buildHttpFailure(
+                code = code,
+                retryAfterHeader = connection.getHeaderField("Retry-After"),
+                rateLimitResetHeader = connection.getHeaderField("RateLimit-Reset"),
+                errorBody = errorBody,
+            )
             connection.disconnect()
-            TransportResult.Failed("server returned $code", TransportFailureKind.HTTP_ERROR, code)
+            failure
         } else {
-            val envelopes = connection.inputStream.bufferedReader().use(::readEnvelopes)
+            val serverTimeSeconds = parseServerTimeSeconds(connection.getHeaderField("Date"))
+            val serverTruncated = "true".equals(connection.getHeaderField("X-Messages-Truncated"), ignoreCase = true)
+            val batch = connection.inputStream.bufferedReader().use { reader ->
+                readPollBatch(reader, serverTruncated = serverTruncated, serverTimeSeconds = serverTimeSeconds)
+            }
             record(connection, code, phase = "poll", body = "")
             connection.disconnect()
-            TransportResult.Ok(envelopes)
+            TransportResult.Ok(batch)
         }
     } catch (e: Exception) {
         Log.d(TAG, "Poll failed", e)
         recordException(e, "poll")
         TransportResult.Failed(e.message ?: "could not reach the server", classify(e))
+    }
+
+    internal fun buildHttpFailure(
+        code: Int,
+        retryAfterHeader: String?,
+        rateLimitResetHeader: String?,
+        errorBody: String?,
+    ): TransportResult.Failed {
+        val retryAfter = parseRetryAfterSeconds(retryAfterHeader)
+            ?: if (code == 429) parseRateLimitResetSeconds(rateLimitResetHeader) else null
+        val json = errorBody?.let { body -> runCatching { JSONObject(body) }.getOrNull() }
+        val ntfyCode = json?.optInt("code", 0)?.takeIf { it > 0 }
+        val message = json?.optString("error")?.takeIf(String::isNotBlank) ?: "server returned $code"
+        return TransportResult.Failed(
+            message = message,
+            kind = TransportFailureKind.HTTP_ERROR,
+            httpStatus = code,
+            retryAfterSeconds = retryAfter,
+            ntfyErrorCode = ntfyCode,
+        )
+    }
+
+    private fun parseRetryAfterSeconds(raw: String?): Long? {
+        val trimmed = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
+        val numeric = trimmed.toLongOrNull()
+        if (numeric != null) {
+            return if (numeric > 0L) numeric.coerceIn(1L, 3600L) else null
+        }
+        val epoch = parseServerTimeSeconds(trimmed) ?: return null
+        val delta = epoch - java.time.Instant.now().epochSecond
+        return if (delta > 0L) delta.coerceIn(1L, 3600L) else null
+    }
+
+    private fun parseRateLimitResetSeconds(raw: String?): Long? {
+        val trimmed = raw?.trim()?.takeIf(String::isNotBlank) ?: return null
+        val numeric = trimmed.toLongOrNull()
+        val delta = if (numeric != null) {
+            if (numeric in 1L until 100_000_000L) numeric else numeric - java.time.Instant.now().epochSecond
+        } else {
+            parseServerTimeSeconds(trimmed)?.let { it - java.time.Instant.now().epochSecond } ?: return null
+        }
+        return if (delta > 0L) delta.coerceIn(1L, 3600L) else null
+    }
+
+    internal fun isAttachmentConversion(responseBody: String): Boolean {
+        val json = runCatching { JSONObject(responseBody) }.getOrNull() ?: return false
+        val att = json.opt("attachment")
+        return att != null && att != JSONObject.NULL
+    }
+
+    private fun readBoundedText(stream: java.io.InputStream?, maxChars: Int): String {
+        if (stream == null) return ""
+        return stream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val sb = StringBuilder()
+            val buffer = CharArray(1024)
+            while (sb.length < maxChars) {
+                val n = reader.read(buffer, 0, minOf(buffer.size, maxChars - sb.length))
+                if (n < 0) break
+                sb.append(buffer, 0, n)
+            }
+            sb.toString()
+        }
+    }
+
+    private fun parseServerTimeSeconds(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            java.time.ZonedDateTime.parse(raw, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                .toInstant().epochSecond
+        }.getOrNull()
     }
 
     /** Sorts a caught exception into one of the handful of kinds worth telling apart. */
@@ -176,29 +288,57 @@ class NtfyTransport(
      * synthetic long line, without standing up a fake server for something
      * that is otherwise pure string handling.
      */
-    internal fun readEnvelopes(reader: BufferedReader): List<String> {
+    internal fun readEnvelopes(reader: BufferedReader): List<String> =
+        readPollBatch(reader).envelopes
+
+    /** As [readEnvelopes], also carrying the last server message id/time read. */
+    internal fun readPollBatch(
+        reader: BufferedReader,
+        serverTruncated: Boolean = false,
+        serverTimeSeconds: Long? = null,
+    ): PollBatch {
         val messages = mutableListOf<String>()
         var totalChars = 0
-        while (messages.size < MAX_MESSAGES_PER_POLL) {
+        var lastId: String? = null
+        var lastTimeSeconds: Long? = null
+        var localTruncated = false
+
+        // Peek one valid message beyond the cap so exactly 200 messages is not
+        // misreported as truncated, and when a 201st exists keep the cursor
+        // anchored on the 200th INCLUDED message (never the dropped peek) so the
+        // next page resumes exactly at that 201st rather than skipping over it.
+        while (true) {
             val line = when (val result = readBoundedLine(reader, MAX_LINE_CHARS)) {
                 LineResult.EndOfStream -> break
-                // Dropped without being parsed, same as before — just never
-                // held in full to begin with. Reading continues at the next
-                // line rather than aborting the whole poll, so one bad line
-                // (from a stranger's traffic on the same public topic) does
-                // not cost every legitimate message still queued behind it.
                 LineResult.TooLong -> continue
                 is LineResult.Ok -> result.line
             }
             if (line.isBlank()) continue
             val json = runCatching { JSONObject(line) }.getOrNull() ?: continue
             if (json.optString(FIELD_EVENT) != EVENT_MESSAGE) continue
+            val att = json.opt("attachment")
+            if (att != null && att != JSONObject.NULL) continue // attachment URL, not ciphertext
             val message = json.optString(FIELD_MESSAGE).takeIf(String::isNotBlank) ?: continue
-            if (totalChars + message.length > MAX_POLL_CHARS) break
+            if (messages.size >= MAX_MESSAGES_PER_POLL || totalChars + message.length > MAX_POLL_CHARS) {
+                localTruncated = true
+                break
+            }
             totalChars += message.length
             messages += message
+            val id = json.optString("id").takeIf(String::isNotBlank)
+            if (id != null) lastId = id
+            val timeNum = json.opt("time") as? Number
+            if (timeNum != null && timeNum.toDouble() > 0.0) {
+                lastTimeSeconds = timeNum.toDouble().toLong()
+            }
         }
-        return messages
+        return PollBatch(
+            envelopes = messages,
+            lastMessageId = lastId,
+            lastMessageTimeSeconds = lastTimeSeconds,
+            serverTimeSeconds = serverTimeSeconds,
+            truncated = localTruncated || serverTruncated,
+        )
     }
 
     /** What [readBoundedLine] found. */
@@ -309,7 +449,10 @@ class NtfyTransport(
          * "largely untested", and there is still the fragment header itself
          * to leave room for.
          */
-        const val MAX_ENVELOPE_CHARS = 3_800
+        const val MAX_ENVELOPE_CHARS = 3_000
+
+        private const val MAX_ERROR_BODY_CHARS = 4_096
+        private const val MAX_PUBLISH_RESPONSE_CHARS = 16_384
 
         const val FIELD_EVENT = "event"
         const val FIELD_MESSAGE = "message"

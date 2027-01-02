@@ -24,7 +24,9 @@ class RealtimeSyncAdapter(context: Context) : RealtimeSync {
     private val appContext = context.applicationContext
     private val coordinator = SyncGraph.get(appContext)
 
-    override fun connectRealtime() = RealtimeSyncService.start(appContext)
+    override fun connectRealtime() {
+        RealtimeSyncService.start(appContext)
+    }
 
     override fun publishStopping() = coordinator.publishStopping()
 

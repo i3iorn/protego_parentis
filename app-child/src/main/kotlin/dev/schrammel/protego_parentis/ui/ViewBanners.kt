@@ -40,6 +40,11 @@ internal fun Activity.familyBanner(snapshot: FamilySnapshot, onOpen: () -> Unit)
             detail = getString(R.string.family_unpaired_detail)
         }
 
+        FamilyState.DISBANDED -> {
+            title = getString(R.string.family_disbanded_banner_title)
+            detail = getString(R.string.family_disbanded_banner_detail)
+        }
+
         FamilyState.ALONE, FamilyState.READY -> return null
     }
 

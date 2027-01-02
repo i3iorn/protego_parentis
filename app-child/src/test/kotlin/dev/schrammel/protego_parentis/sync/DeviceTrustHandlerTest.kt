@@ -1,5 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
+import android.content.Context
+import androidx.core.content.edit
 import android.app.NotificationManager
 import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.enforcement.RequestNotifier
@@ -107,10 +109,13 @@ class DeviceTrustHandlerTest {
     }
 
     private fun connectFamily() {
-        SyncConfigStore(context).join(
-            FamilyToken(TransportKind.NTFY, "https://ntfy.example.org", "trust-topic"),
-            "a-long-enough-passphrase",
-        )
+        // Seed topic directly: join under Robolectric cannot seal so refuses to commit.
+        context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE).edit {
+            putBoolean(SyncConfigStore.KEY_ENABLED, true)
+            putString(SyncConfigStore.KEY_TRANSPORT, TransportKind.NTFY.name)
+            putString(SyncConfigStore.KEY_SERVER, "https://ntfy.example.org")
+            putString(SyncConfigStore.KEY_TOPIC, "trust-topic")
+        }
     }
 
     private fun notificationCount(): Int = shadowOf(

@@ -9,6 +9,7 @@ import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.security.SecretVault
 import dev.schrammel.protego_parentis.sync.SyncSettings.Companion.DEFAULT_SERVER
+import dev.schrammel.protego_parentis.sync.core.PollCursor
 import dev.schrammel.protego_parentis.sync.core.FamilyToken
 import dev.schrammel.protego_parentis.sync.core.ReplayGuard
 import dev.schrammel.protego_parentis.sync.core.SeenMessage
@@ -75,7 +76,11 @@ data class SyncSettings(
  * The signing key underneath [SyncSettings.deviceId] is stronger still: it is
  * generated non-exportable inside the keystore and cannot leave the phone at all.
  */
-class SyncConfigStore(context: Context) {
+class SyncConfigStore(
+    context: Context,
+    private val vaultSeal: (String) -> String? = SecretVault::seal,
+    private val vaultOpen: (String) -> String? = SecretVault::open,
+) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
@@ -113,7 +118,7 @@ class SyncConfigStore(context: Context) {
      * server with the wrong backend — the token is the unit a family is described
      * in, and it either parses as a whole or not at all.
      */
-    fun join(token: FamilyToken, passphrase: String) {
+    fun join(token: FamilyToken, passphrase: String): Boolean =
         save(
             enabled = true,
             transport = token.kind,
@@ -121,7 +126,6 @@ class SyncConfigStore(context: Context) {
             topic = token.topic,
             passphrase = passphrase,
         )
-    }
 
     /**
      * Moves the family to a different address, keeping its identity.
@@ -131,15 +135,15 @@ class SyncConfigStore(context: Context) {
      * enrolled, so a family that moves together does not re-approve anybody.
      */
     fun move(token: FamilyToken) {
-        prefs.edit {
+        prefs.edit(commit = true) {
             putString(KEY_TRANSPORT, token.kind.name)
             putString(KEY_SERVER, token.serverUrl.trimEnd('/'))
-            putString(KEY_TOPIC, token.topic)
+            putString(KEY_TOPIC, token.topic.trim())
+            remove(KEY_LAST_POLL)
+            remove(KEY_LAST_POLL_SERVER_TIME)
+            remove(KEY_LAST_POLL_MSG_ID)
+            remove(KEY_LAST_POLL_TOPIC)
         }
-        // From now, not from the beginning of time. There is nothing at the new
-        // address from before this moment, and asking for everything ever would
-        // fetch whatever else has used that topic name.
-        recordPolledAt(Instant.now())
     }
 
     fun save(
@@ -148,16 +152,42 @@ class SyncConfigStore(context: Context) {
         serverUrl: String,
         topic: String,
         passphrase: String,
-    ) {
-        prefs.edit {
+    ): Boolean {
+        // Stage and verify the sealed passphrase BEFORE touching prefs, so a
+        // keystore refusal writes nothing at all — never a new topic without its
+        // passphrase, and never a passphrase under the wrong topic. Topic and
+        // sealed passphrase live in this one file and commit in one atomic edit.
+        val stagedSealed: String? = if (passphrase.isNotBlank()) {
+            val sealed = vaultSeal(passphrase) ?: return false
+            if (vaultOpen(sealed) != passphrase) return false
+            sealed
+        } else {
+            null
+        }
+
+        val trimmedTopic = topic.trim()
+        val topicChanged = prefs.getString(KEY_TOPIC, null).orEmpty() != trimmedTopic
+        prefs.edit(commit = true) {
             putBoolean(KEY_ENABLED, enabled)
             putString(KEY_TRANSPORT, transport.name)
             putString(KEY_SERVER, serverUrl.trim().trimEnd('/').ifBlank { DEFAULT_SERVER })
-            putString(KEY_TOPIC, topic.trim())
+            putString(KEY_TOPIC, trimmedTopic)
+            if (stagedSealed != null) {
+                putString(KEY_PASSPHRASE_SEALED, stagedSealed)
+                remove(KEY_PASSPHRASE_LEGACY)
+            }
+            if (topicChanged) {
+                remove(KEY_SEEN)
+                remove(KEY_REPLAY_FLOOR)
+                remove(KEY_LAST_POLL_SERVER_TIME)
+                remove(KEY_LAST_POLL_MSG_ID)
+                remove(KEY_LAST_POLL_TOPIC)
+                remove(KEY_RATE_LIMITED_UNTIL)
+                remove(KEY_RATE_LIMIT_STRIKES)
+            }
         }
-        // Only overwrite when something was actually typed, so reopening the
-        // screen and saving does not wipe a stored passphrase.
-        if (passphrase.isNotBlank()) storePassphrase(passphrase)
+        if (stagedSealed != null) cachedPassphrase = stagedSealed to passphrase
+        return true
     }
 
     /**
@@ -181,19 +211,22 @@ class SyncConfigStore(context: Context) {
      */
     private fun passphrase(): String {
         prefs.getString(KEY_PASSPHRASE_LEGACY, null)?.takeIf(String::isNotBlank)?.let { legacy ->
+            // Only remove legacy plaintext on a successful seal (storePassphrase
+            // removes it only when commit succeeds); on failure keep it so this
+            // read still works and the next read can retry migration.
             storePassphrase(legacy)
-            prefs.edit { remove(KEY_PASSPHRASE_LEGACY) }
             return legacy
         }
         val sealed = prefs.getString(KEY_PASSPHRASE_SEALED, null) ?: return ""
 
         // Cached against the sealed text, so a passphrase changed on another
         // screen is picked up while an unchanged one costs no keystore call.
-        // The plain value lives no longer than the process, and only ever in a
-        // process that could decrypt it again anyway.
+        // Only successful opens are cached: a transient open() null is never
+        // cached as an empty passphrase for the rest of the process.
         cachedPassphrase?.let { (forSealed, plain) -> if (forSealed == sealed) return plain }
 
-        val plain = SecretVault.open(sealed).orEmpty()
+        val plain = vaultOpen(sealed) ?: return ""
+        if (plain.isEmpty()) return ""
         cachedPassphrase = sealed to plain
         return plain
     }
@@ -206,13 +239,17 @@ class SyncConfigStore(context: Context) {
      * to plain text would silently undo the whole point of this; the family sees
      * sync as unconfigured and types it again.
      */
-    private fun storePassphrase(value: String) {
-        val sealed = SecretVault.seal(value)
-        prefs.edit {
-            if (sealed == null) remove(KEY_PASSPHRASE_SEALED) else putString(KEY_PASSPHRASE_SEALED, sealed)
+    internal fun storePassphrase(value: String): Boolean {
+        val sealed = vaultSeal(value) ?: return false
+        if (vaultOpen(sealed) != value) return false
+        // Never remove an existing working sealed passphrase on a refused seal:
+        // write the new sealed blob only when it is non-null and verified.
+        prefs.edit(commit = true) {
+            putString(KEY_PASSPHRASE_SEALED, sealed)
             remove(KEY_PASSPHRASE_LEGACY)
         }
-        cachedPassphrase = sealed?.let { it to value }
+        cachedPassphrase = sealed to value
+        return true
     }
 
     /**
@@ -378,12 +415,19 @@ class SyncConfigStore(context: Context) {
             ?.mapNotNull(::decodeSeen)
             .orEmpty()
 
-    fun rememberSeen(seen: List<SeenMessage>) {
+    fun rememberSeen(seen: List<SeenMessage>, now: Instant = Instant.now()) {
         val newest = seen.maxOfOrNull { it.sentAt.epochSecond }
+        val ceiling = now.epochSecond + ReplayGuard.CLOCK_SKEW_ALLOWANCE.inWholeSeconds
         prefs.edit {
             putString(KEY_SEEN, seen.joinToString(SEPARATOR) { "${it.id}$SEEN_AT${it.sentAt.epochSecond}" })
-            // Only ever raised: see replayFloor.
-            if (newest != null && newest > prefs.getLong(KEY_REPLAY_FLOOR, 0L)) putLong(KEY_REPLAY_FLOOR, newest)
+            // Only ever raised — and never above real now plus the allowed clock
+            // skew. Without that ceiling, a message admitted at now+4m raises floor
+            // to now+4m, which lets a next message at now+8m pass TOO_NEW against
+            // floor and raise it again: an unbounded ratchet that once persisted
+            // makes every real-time message TOO_OLD forever.
+            if (newest != null && newest <= ceiling && newest > prefs.getLong(KEY_REPLAY_FLOOR, 0L)) {
+                putLong(KEY_REPLAY_FLOOR, newest)
+            }
         }
     }
 
@@ -393,9 +437,32 @@ class SyncConfigStore(context: Context) {
      * trustedFloor. Kept apart from the seen list, which forgets entries after
      * a day, because the floor has to outlast a phone that was quiet for longer
      * than that before its clock was wound back.
+     *
+     * A stored floor above real now plus the clock-skew allowance cannot have
+     * come from ordinary admitted traffic on a correctly set clock; it is a
+     * poisoned floor (from a past clock excursion or an older build's ratchet).
+     * Clamping it back to `now` self-heals an already-poisoned install instead
+     * of refusing every non-chat message until app data is wiped.
      */
-    fun replayFloor(): Instant? =
-        prefs.getLong(KEY_REPLAY_FLOOR, 0L).takeIf { it > 0L }?.let(Instant::ofEpochSecond)
+    fun replayFloor(now: Instant = Instant.now()): Instant? {
+        val stored = prefs.getLong(KEY_REPLAY_FLOOR, 0L)
+        if (stored <= 0L) return null
+        val maxSaneSeconds = now.epochSecond + ReplayGuard.CLOCK_SKEW_ALLOWANCE.inWholeSeconds
+        if (stored > maxSaneSeconds) {
+            val clamped = now.epochSecond.coerceAtLeast(1L)
+            prefs.edit(commit = true) { putLong(KEY_REPLAY_FLOOR, clamped) }
+            return Instant.ofEpochSecond(clamped)
+        }
+        return Instant.ofEpochSecond(stored)
+    }
+
+    /** Drops persisted replay memory (seen ids and floor) on leave or family change. */
+    fun forgetReplayState() {
+        prefs.edit(commit = true) {
+            remove(KEY_SEEN)
+            remove(KEY_REPLAY_FLOOR)
+        }
+    }
 
     private fun decodeSeen(raw: String): SeenMessage? {
         val at = raw.lastIndexOf(SEEN_AT)
@@ -408,6 +475,66 @@ class SyncConfigStore(context: Context) {
 
     fun recordPolledAt(at: Instant) {
         prefs.edit { putLong(KEY_LAST_POLL, at.toEpochMilli()) }
+    }
+
+    /** Active 429 rate-limit deadline if still in the future relative to [now]. */
+    fun rateLimitedUntil(now: Instant = Instant.now()): Instant? {
+        val ms = prefs.getLong(KEY_RATE_LIMITED_UNTIL, 0L)
+        return if (ms > now.toEpochMilli()) Instant.ofEpochMilli(ms) else null
+    }
+
+    /**
+     * Records a 429/rate-limit refusal and returns the deadline until which
+     * transport work must pause. Honours server Retry-After when given; otherwise
+     * backs off exponentially 5s, 10s, 20s ... capped at 300s across repeated 429s.
+     */
+    fun recordRateLimit(retryAfterSeconds: Long?, now: Instant = Instant.now()): Instant {
+        val strikes = prefs.getInt(KEY_RATE_LIMIT_STRIKES, 0) + 1
+        val fallbackSeconds = (5L shl (strikes - 1).coerceIn(0, 6)).coerceAtMost(300L)
+        val delaySeconds = retryAfterSeconds?.takeIf { it > 0L }?.coerceIn(1L, 3600L) ?: fallbackSeconds
+        val until = now.plusSeconds(delaySeconds)
+        prefs.edit(commit = true) {
+            putLong(KEY_RATE_LIMITED_UNTIL, until.toEpochMilli())
+            putInt(KEY_RATE_LIMIT_STRIKES, strikes)
+        }
+        return until
+    }
+
+    fun clearRateLimit() {
+        prefs.edit(commit = true) {
+            remove(KEY_RATE_LIMITED_UNTIL)
+            remove(KEY_RATE_LIMIT_STRIKES)
+        }
+    }
+
+    /** Server-anchored poll cursor for [topic], empty if last cursor was for another topic. */
+    fun serverPollCursor(topic: String): PollCursor {
+        if (prefs.getString(KEY_LAST_POLL_TOPIC, null) != topic) return PollCursor()
+        val serverTime = prefs.getLong(KEY_LAST_POLL_SERVER_TIME, 0L).takeIf { it > 0L }
+        val msgId = prefs.getString(KEY_LAST_POLL_MSG_ID, null)?.takeIf(String::isNotBlank)
+        return PollCursor(sinceTimeSeconds = serverTime, afterMessageId = msgId)
+    }
+
+    /**
+     * Records a completed poll's cursor in relay coordinates. Monotonic on
+     * server time for the same topic.
+     */
+    fun recordPollCursor(
+        topic: String,
+        serverTimeSeconds: Long?,
+        messageId: String?,
+        localNow: Instant = Instant.now(),
+    ) {
+        val existingForTopic = prefs.getString(KEY_LAST_POLL_TOPIC, null) == topic
+        prefs.edit(commit = true) {
+            putLong(KEY_LAST_POLL, localNow.toEpochMilli())
+            putString(KEY_LAST_POLL_TOPIC, topic)
+            if (serverTimeSeconds != null && serverTimeSeconds > 0L) {
+                val previous = if (existingForTopic) prefs.getLong(KEY_LAST_POLL_SERVER_TIME, 0L) else 0L
+                putLong(KEY_LAST_POLL_SERVER_TIME, maxOf(previous, serverTimeSeconds))
+            }
+            if (messageId != null) putString(KEY_LAST_POLL_MSG_ID, messageId)
+        }
     }
 
     // ---------- heartbeat throttle ----------
@@ -526,6 +653,11 @@ class SyncConfigStore(context: Context) {
         const val KEY_SEEN = "seen_ids"
         const val KEY_REPLAY_FLOOR = "replay_floor"
         const val KEY_LAST_POLL = "last_poll"
+        const val KEY_LAST_POLL_SERVER_TIME = "last_poll_server_time"
+        const val KEY_LAST_POLL_MSG_ID = "last_poll_msg_id"
+        const val KEY_LAST_POLL_TOPIC = "last_poll_topic"
+        const val KEY_RATE_LIMITED_UNTIL = "rate_limited_until"
+        const val KEY_RATE_LIMIT_STRIKES = "rate_limit_strikes"
         const val KEY_LAST_HEARTBEAT = "last_heartbeat"
         const val KEY_LAST_ANNOUNCE = "last_announce"
         const val KEY_LAST_DIGEST = "last_digest"

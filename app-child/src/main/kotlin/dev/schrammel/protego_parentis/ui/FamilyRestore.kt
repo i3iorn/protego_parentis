@@ -36,6 +36,16 @@ internal class FamilyRestore(private val effects: Effects) {
         fun snapshot(): Map<String, Map<String, Any?>>
         fun restoreSnapshot(snapshot: Map<String, Map<String, Any?>>)
         fun joinFamily(token: FamilyToken, passphrase: String)
+
+        /**
+         * Joins with a success/failure result. Defaults to calling [joinFamily]
+         * and reporting true so existing test fakes stay source-compatible;
+         * [AndroidEffects] overrides it with the real Boolean from SyncCoordinator.
+         */
+        fun joinFamilyChecked(token: FamilyToken, passphrase: String): Boolean {
+            joinFamily(token, passphrase)
+            return true
+        }
         fun saveCredentials(token: String?, username: String?, password: String?): Boolean
         fun saveDeviceName(name: String)
         fun saveGlucose(baseUrl: String, token: String): Boolean
@@ -76,7 +86,10 @@ internal class FamilyRestore(private val effects: Effects) {
 
         val snapshot = effects.snapshot()
         return try {
-            effects.joinFamily(export.token, export.passphrase)
+            if (!effects.joinFamilyChecked(export.token, export.passphrase)) {
+                effects.restoreSnapshot(snapshot)
+                return Outcome.ROLLED_BACK
+            }
 
             val credentialsSaved = effects.saveCredentials(
                 token = export.relayToken.takeIf { it.isNotBlank() },
@@ -133,7 +146,12 @@ internal class FamilyRestore(private val effects: Effects) {
             snapshot.forEach { (file, entries) -> writeAll(prefs(file), entries) }
         }
 
-        override fun joinFamily(token: FamilyToken, passphrase: String) = sync.join(token, passphrase)
+        override fun joinFamily(token: FamilyToken, passphrase: String) {
+            sync.join(token, passphrase)
+        }
+
+        override fun joinFamilyChecked(token: FamilyToken, passphrase: String): Boolean =
+            sync.join(token, passphrase)
 
         override fun saveCredentials(token: String?, username: String?, password: String?): Boolean =
             config.saveCredentials(token = token, username = username, password = password)
@@ -159,7 +177,9 @@ internal class FamilyRestore(private val effects: Effects) {
 
         override fun announceSelf() = sync.announceSelf(force = true)
 
-        override fun startRealtime() = RealtimeSyncService.start(appContext)
+        override fun startRealtime() {
+            RealtimeSyncService.start(appContext)
+        }
 
         private fun prefs(file: String): SharedPreferences =
             appContext.getSharedPreferences(file, Context.MODE_PRIVATE)

@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.security
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
@@ -35,18 +36,22 @@ object SecretVault {
      * keystore that fails after a lock-screen change, and losing a passphrase is
      * recoverable by typing it again.
      */
-    fun seal(plaintext: String): String? = runCatching {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val body = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
-        val iv = cipher.iv
-
-        val envelope = ByteArray(1 + iv.size + body.size)
-        envelope[0] = iv.size.toByte()
-        iv.copyInto(envelope, 1)
-        body.copyInto(envelope, 1 + iv.size)
-
-        Base64.encodeToString(envelope, Base64.NO_WRAP)
-    }.getOrNull()
+    fun seal(plaintext: String): String? = synchronized(LOCK) {
+        try {
+            return sealOnce(plaintext)
+        } catch (failure: Throwable) {
+            if (!isInvalidatedKeyFailure(failure)) return null
+            // A key permanently invalidated by a lock-screen change stays in the
+            // keystore and fails every Cipher.init on every later call. Delete and
+            // regenerate it once so new secrets can be sealed again.
+            return try {
+                replaceKey()
+                sealOnce(plaintext)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
 
     /**
      * Opens a sealed secret.
@@ -56,8 +61,66 @@ object SecretVault {
      * or a corrupted file. The caller treats all of them the same way — the
      * passphrase is gone and has to be typed again.
      */
-    fun open(sealed: String): String? = runCatching {
+    fun open(sealed: String): String? = synchronized(LOCK) {
+        try {
+            openOnce(sealed)
+        } catch (failure: Throwable) {
+            if (isInvalidatedKeyFailure(failure)) {
+                // Old ciphertext cannot be opened under a new key, but the dead key
+                // must not keep poisoning future seal() calls either.
+                try {
+                    replaceKey()
+                } catch (_: Throwable) {
+                    // Nothing else to do here; next call retries key access.
+                }
+            }
+            null
+        }
+    }
+
+    /**
+     * Whether the keystore can actually seal and open a secret right now.
+     *
+     * Probed with a real seal/open round-trip of a canary string rather than only
+     * loading a key handle: an invalidated key can still be returned by getKey()
+     * while refusing every Cipher.init.
+     */
+    fun isAvailable(): Boolean = synchronized(LOCK) {
+        try {
+            val sealed = sealOnce(CANARY)
+            openOnce(sealed) == CANARY
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** True when [failure] (or a cause above it) is a keystore key-invalidation error. */
+    internal fun isInvalidatedKeyFailure(failure: Throwable): Boolean {
+        var current: Throwable? = failure
+        repeat(MAX_CAUSE_DEPTH) {
+            val t = current ?: return false
+            if (t is KeyPermanentlyInvalidatedException) return true
+            current = t.cause
+        }
+        return false
+    }
+
+    private fun sealOnce(plaintext: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val body = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val iv = cipher.iv
+
+        val envelope = ByteArray(1 + iv.size + body.size)
+        envelope[0] = iv.size.toByte()
+        iv.copyInto(envelope, 1)
+        body.copyInto(envelope, 1 + iv.size)
+
+        return Base64.encodeToString(envelope, Base64.NO_WRAP)
+    }
+
+    private fun openOnce(sealed: String): String? {
         val envelope = Base64.decode(sealed, Base64.NO_WRAP)
+        if (envelope.isEmpty()) return null
         val ivLength = envelope[0].toInt()
         if (ivLength <= 0 || envelope.size <= 1 + ivLength) return null
 
@@ -67,11 +130,14 @@ object SecretVault {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
         }
-        String(cipher.doFinal(body), Charsets.UTF_8)
-    }.getOrNull()
+        return String(cipher.doFinal(body), Charsets.UTF_8)
+    }
 
-    /** Whether the keystore is usable at all, so a caller can warn rather than fail. */
-    fun isAvailable(): Boolean = runCatching { key() }.isSuccess
+    private fun replaceKey() {
+        val keyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+        keyStore.deleteEntry(ALIAS)
+        key()
+    }
 
     private fun key(): SecretKey = synchronized(LOCK) {
         val keyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
@@ -99,6 +165,8 @@ object SecretVault {
     private const val ALIAS = "dementor-secrets"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val TAG_BITS = 128
+    private const val CANARY = "dementor-vault-canary"
+    private const val MAX_CAUSE_DEPTH = 8
 
     private val LOCK = Any()
 }

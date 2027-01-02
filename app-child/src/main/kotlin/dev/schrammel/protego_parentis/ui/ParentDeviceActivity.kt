@@ -67,11 +67,13 @@ class ParentDeviceActivity : ParentRoleActivity() {
         column.addView(screenTitle(getString(R.string.device_title)))
 
         val now = Instant.now()
-        val heartbeat = heartbeats.latest
+        heartbeatChildId = rosterChildrenSingleId()
+        val heartbeat = heartbeatChildId?.let { heartbeats.latestFor(it) } ?: heartbeats.latest
+        val suspect = heartbeatChildId?.let { heartbeats.historySuspectFor(it) } ?: heartbeats.historySuspect
         val problems = IntegrityRules.problems(
             heartbeat = heartbeat,
             now = now,
-            historyRewritten = heartbeats.historySuspect,
+            historyRewritten = suspect,
         )
 
         column.addView(statusCard(heartbeat, problems, now))
@@ -336,10 +338,19 @@ class ParentDeviceActivity : ParentRoleActivity() {
         render()
     }
 
+    private var heartbeatChildId: String? = null
+
+    private fun rosterChildrenSingleId(): String? =
+        dev.schrammel.protego_parentis.sync.RosterStore(this).children().singleOrNull()?.id?.value
+
+    private fun stoppedAfterLastHeartbeat(): Boolean =
+        heartbeatChildId?.let { heartbeats.stoppedAfterLastHeartbeatFor(it) }
+            ?: heartbeats.stoppedAfterLastHeartbeat()
+
     private fun titleFor(problem: IntegrityProblem): Int = when (problem) {
         IntegrityProblem.NEVER_HEARD -> R.string.integrity_never_heard
         IntegrityProblem.SILENT ->
-            if (heartbeats.stoppedAfterLastHeartbeat()) {
+            if (stoppedAfterLastHeartbeat()) {
                 R.string.integrity_switched_off
             } else {
                 R.string.integrity_silent
@@ -353,7 +364,7 @@ class ParentDeviceActivity : ParentRoleActivity() {
     private fun hintFor(problem: IntegrityProblem): Int = when (problem) {
         IntegrityProblem.NEVER_HEARD -> R.string.integrity_never_heard_hint
         IntegrityProblem.SILENT ->
-            if (heartbeats.stoppedAfterLastHeartbeat()) {
+            if (stoppedAfterLastHeartbeat()) {
                 R.string.integrity_switched_off_hint
             } else {
                 R.string.integrity_silent_hint

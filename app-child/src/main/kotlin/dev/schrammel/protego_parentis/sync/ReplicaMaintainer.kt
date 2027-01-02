@@ -1,5 +1,6 @@
 package dev.schrammel.protego_parentis.sync
 
+import dev.schrammel.protego_parentis.audit.Audit
 import android.content.Context
 import dev.schrammel.protego_parentis.AppRegistry
 import dev.schrammel.protego_parentis.diagnostics.DiagnosticEvent
@@ -231,6 +232,7 @@ internal class ReplicaMaintainer(
         // on pullIntoRoster for why trust must fail closed here.
         if (ReplicationRules.ROSTER in sections) {
             roster.pullIntoRoster()
+            applyReplicatedDisband()
         }
         if (ReplicationRules.CHAT in sections) {
             chat.announceNewChat(applied)
@@ -268,5 +270,30 @@ internal class ReplicaMaintainer(
         val senderIsChild = RosterStore(appContext).children().any { it.id == senderId }
         if (!senderIsChild) return false
         return policy.write(snapshot, senderId).isNotEmpty()
+    }
+
+    /**
+     * Applies a parent-written replicated disband marker (#464).
+     *
+     * Only applies while this phone is still joined to that topic and has not
+     * already recorded disband. On a child this records persistent disband
+     * state and notifies once (membership/rules kept per shouldAcceptRevoke);
+     * on a parent that missed the one-shot message it also leaves cleanly.
+     */
+    private fun applyReplicatedDisband() {
+        val disbandAt = roster.replicatedDisbandAtMillis() ?: return
+        if (config.load().topic.isBlank()) return
+        val disbandStore = FamilyDisbandStore(appContext)
+        if (disbandStore.disbandedAtMillis != null) return
+        disbandStore.record(disbandAt)
+        if (disbandStore.markNotifiedIfFirst()) {
+            Audit.record(
+                context = appContext,
+                actor = dev.schrammel.protego_parentis.model.AuditActor.PARENT,
+                action = dev.schrammel.protego_parentis.model.AuditAction.FAMILY_DISBANDED,
+            )
+            notifier.notifyFamilyDisbanded()
+        }
+        if (roles.roleOrChild == DeviceRole.PARENT) publisher.leave()
     }
 }

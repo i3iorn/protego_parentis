@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import androidx.core.content.edit
 import dev.schrammel.protego_parentis.rules.SosStore
 import dev.schrammel.protego_parentis.sync.FamilyData
 import dev.schrammel.protego_parentis.sync.NtfyCredentials
@@ -40,6 +41,15 @@ class FamilyForgetLeaveTest {
     @After
     fun forgetAgain() = FamilyData.forget(context)
 
+    private fun seedTopic(topic: String) {
+        context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE).edit {
+            putBoolean(SyncConfigStore.KEY_ENABLED, true)
+            putString(SyncConfigStore.KEY_TRANSPORT, TransportKind.NTFY.name)
+            putString(SyncConfigStore.KEY_SERVER, "https://ntfy.example.org")
+            putString(SyncConfigStore.KEY_TOPIC, topic)
+        }
+    }
+
     @Test
     fun leavingAFamilyEndsAnActiveEmergency() {
         SosStore(context).raise()
@@ -74,12 +84,8 @@ class FamilyForgetLeaveTest {
 
     @Test
     fun leavingAFamilyDropsTheSealedRelayCredential() {
-        val config = SyncConfigStore(context)
-        config.join(
-            FamilyToken(TransportKind.NTFY, "https://ntfy.example.org", "a-test-topic"),
-            "a-long-enough-passphrase",
-        )
-        config.saveCredentials(token = "sealed-token")
+        seedTopic("a-test-topic")
+        SyncConfigStore(context).saveCredentials(token = "sealed-token")
 
         SyncPublisher(context).leave()
 
@@ -92,11 +98,7 @@ class FamilyForgetLeaveTest {
 
     @Test
     fun leavingAFamilyLeavesNoTopicBehindToReconnect() {
-        val config = SyncConfigStore(context)
-        config.join(
-            FamilyToken(TransportKind.NTFY, "https://ntfy.example.org", "a-test-topic"),
-            "a-long-enough-passphrase",
-        )
+        seedTopic("a-test-topic")
 
         SyncPublisher(context).leave()
 

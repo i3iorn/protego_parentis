@@ -29,4 +29,14 @@ class SyncReceiverPollCursorTest {
 
         assertTrue(since == last.minusSeconds(POLL_OVERLAP_SECONDS))
     }
+
+    @Test
+    fun `even a small future cursor inside old 60s tolerance never produces a future since`() {
+        val now = Instant.parse("2026-12-20T12:00:00Z")
+        for (offsetSeconds in listOf(1L, 6L, 30L, 59L, 60L, 61L)) {
+            val since = pollSince(now.plusSeconds(offsetSeconds), now)
+            assertFalse("offset $offsetSeconds must not ask server for future messages", since.isAfter(now))
+            assertTrue("offset $offsetSeconds must not leave blind window before now", !since.isAfter(now.minusSeconds(POLL_OVERLAP_SECONDS)))
+        }
+    }
 }

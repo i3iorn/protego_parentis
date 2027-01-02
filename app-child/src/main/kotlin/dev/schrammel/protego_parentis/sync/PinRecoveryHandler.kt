@@ -63,10 +63,18 @@ internal class PinRecoveryHandler(context: Context) {
         // A nonce that does not match, or a request that has lapsed, makes
         // this approval worthless: refusing silently is exactly the point.
         if (open.nonce != nonce) return false
-        if (open.isExpiredAt(Instant.now())) return false
+        if (open.isExpiredAt(Instant.now())) {
+            store.clearOpenRequest()
+            return false
+        }
+        if (open.eligibleParentIds.isNotEmpty() && message.sender !in open.eligibleParentIds) {
+            return false
+        }
 
-        val approvals = store.recordApproval(message.sender)
-        if (approvals < quorumRequired()) return true
+        val approvals = store.recordApproval(message.sender, nonce = nonce, now = Instant.now())
+        if (approvals == 0) return false
+        val required = open.requiredApprovals.takeIf { it > 0 } ?: quorumRequired()
+        if (approvals < required) return true
 
         // The quorum has spoken. The PIN goes, the attempt counter goes with
         // it (a legitimate reset is not an attack in progress), and the trace

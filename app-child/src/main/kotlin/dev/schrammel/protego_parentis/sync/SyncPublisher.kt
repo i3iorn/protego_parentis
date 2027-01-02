@@ -97,13 +97,24 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     fun settings(): SyncSettings = config.load()
 
     /** Joins the family described by [token]. */
-    fun join(token: FamilyToken, passphrase: String) {
-        config.join(token, passphrase)
+    fun join(token: FamilyToken, passphrase: String): Boolean {
+        if (!config.join(token, passphrase)) return false
+        FamilyDisbandStore(appContext).clear()
+        OneShotOutbox(appContext).clearAll()
         config.announceSoon()
+        return true
     }
 
-    /** Leaves, keeping nothing behind that could reconnect or decrypt on its own. */
+    /**
+     * Leaves, keeping nothing behind that could reconnect or decrypt on its own.
+     * Also stops the realtime service and cancels parent polling here — not only
+     * in [SyncCoordinator.leave] — so callers reaching leave() directly from
+     * revoke-self or disband never leave SSE or workers running after leaving.
+     */
     fun leave() {
+        RealtimeSyncService.stop(appContext)
+        ParentPollWorker.cancel(appContext)
+        OneShotOutbox(appContext).clearAll()
         config.save(
             enabled = false,
             transport = TransportKind.NTFY,
@@ -202,13 +213,18 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
      * [FIELD_RECIPIENT_DEVICE] each of them would grant it. A null recipient
      * (no child picked, none known) sends the legacy unaddressed form.
      */
-    fun publishBonus(minutes: Int, recipient: DeviceId? = null) = publish(
+    fun publishBonus(
+        minutes: Int,
+        recipient: DeviceId? = null,
+        onSent: (PublishOutcome) -> Unit = {},
+    ) = publish(
         type = SyncMessageType.BONUS_GRANTED,
         fields = buildMap {
             put(FIELD_MINUTES, minutes.toString())
             put(FIELD_TARGET, SyncTargets.encode(GrantTarget.Device))
             recipient?.let { put(SyncWireFields.FIELD_RECIPIENT_DEVICE, it.value) }
         },
+        onSent = onSent,
     )
 
     /**
@@ -295,7 +311,8 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     }
 
     /** Asks the child's phone to lock its screen now. */
-    fun publishLockNow() = publish(SyncMessageType.LOCK_NOW, emptyMap())
+    fun publishLockNow(onSent: (PublishOutcome) -> Unit = {}) =
+        publish(SyncMessageType.LOCK_NOW, emptyMap(), onSent = onSent)
 
     /**
      * Asks where the phone is (LOC-2).
@@ -303,7 +320,8 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
      * The asking is itself published, so the request is on the record before any
      * answer is. A parent cannot look without the looking being visible.
      */
-    fun publishLocateRequest() = publish(SyncMessageType.LOCATE_REQUEST, emptyMap())
+    fun publishLocateRequest(onSent: (PublishOutcome) -> Unit = {}) =
+        publish(SyncMessageType.LOCATE_REQUEST, emptyMap(), onSent = onSent)
 
     /** One position, in answer to one request. Never sent unasked, except in an SOS. */
     fun publishLocation(position: Position, forEmergency: Boolean) = publish(
@@ -467,7 +485,27 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
      * phone — the sender does not hear its own broadcast back, so acting on it
      * here is the only way the initiating phone actually leaves too.
      */
-    fun publishDisband() = publish(SyncMessageType.FAMILY_DISBANDED, emptyMap())
+    fun publishDisband() {
+        val nowMillis = System.currentTimeMillis()
+        FamilyDisbandStore(appContext).record(nowMillis)
+        // Also write a durable parent-authored disband marker in the ROSTER
+        // replica section so a phone offline past ReplayGuard's 30m window (or
+        // relay cache retention) still learns on catch-up / digest repair.
+        if (roles.roleOrChild == DeviceRole.PARENT) {
+            dev.schrammel.protego_parentis.security.LocalDeviceId.current()?.let { origin ->
+                state.write(
+                    "roster/_family/disbanded",
+                    nowMillis.toString(),
+                    origin,
+                    SyncRole.PARENT,
+                )
+                // Flushes synchronously on the caller thread into MessageTransmitter's
+                // queued closure (capturing settings and batch) before leave() wipes local state.
+                publishPendingOps()
+            }
+        }
+        publish(SyncMessageType.FAMILY_DISBANDED, emptyMap())
+    }
 
     // ---------- replicated state ----------
 
@@ -493,8 +531,13 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
         publish(
             type = SyncMessageType.STATE_OPS,
             fields = mapOf(FIELD_OPS to StateCodec.encodeOps(ops)),
-            onSent = onSent,
+            onSent = { outcome -> if (outcome == PublishOutcome.SENT) onSent() },
         )
+    }
+
+    /** Triggers any due durable one-shot outbox retries. */
+    fun flushOutbox() {
+        transmitter.flushDueOutbox()
     }
 
     /**
@@ -606,7 +649,7 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
         type: SyncMessageType,
         fields: Map<String, String>,
         id: String = UUID.randomUUID().toString(),
-        onSent: () -> Unit = {},
+        onSent: (PublishOutcome) -> Unit = {},
     ) = transmitter.send(type, fields, id, onSent)
 
     private companion object {

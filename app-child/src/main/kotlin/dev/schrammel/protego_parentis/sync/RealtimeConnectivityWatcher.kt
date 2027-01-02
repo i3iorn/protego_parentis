@@ -58,7 +58,13 @@ object RealtimeConnectivityWatcher {
             request,
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    RealtimeSyncService.start(appContext)
+                    val started = RealtimeSyncService.start(appContext)
+                    if (!started) {
+                        // Android refused a background FGS start: reconcile via
+                        // a one-off WorkManager poll instead of staying unsynced
+                        // until a screen opens (and never crash).
+                        ParentPollWorker.pollSoon(appContext)
+                    }
                 }
             },
         )

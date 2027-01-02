@@ -21,6 +21,9 @@ enum class FamilyState {
 
     /** Connected and working. */
     READY,
+
+    /** A parent announced the family was disbanded. */
+    DISBANDED,
 }
 
 data class FamilySnapshot(val state: FamilyState, val waiting: Int)
@@ -50,6 +53,9 @@ data class FamilySnapshot(val state: FamilyState, val waiting: Int)
 object FamilyStatus {
 
     fun read(context: Context): FamilySnapshot {
+        if (dev.schrammel.protego_parentis.sync.FamilyDisbandStore(context).disbandedAtMillis != null) {
+            return FamilySnapshot(FamilyState.DISBANDED, 0)
+        }
         if (!SyncConfigStore(context).load().isUsable) {
             return FamilySnapshot(FamilyState.ALONE, 0)
         }

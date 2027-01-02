@@ -248,11 +248,26 @@ class RealtimeSyncService : Service() {
         private const val MIN_BACKOFF_MILLIS = 2_000L
         private const val MAX_BACKOFF_MILLIS = 5 * 60_000L
 
-        /** Starts the stream, unless the family is not configured to have one. */
-        fun start(context: Context) {
+        /**
+         * Starts the stream, unless the family is not configured to have one or
+         * Android refuses a background foreground-service start.
+         *
+         * Non-exempt parent phones in the background get
+         * ForegroundServiceStartNotAllowedException (an IllegalStateException)
+         * or SecurityException from startForegroundService(). Those must never
+         * escape to crash the process (or abort a worker's poll before it runs);
+         * returns false so callers can fall back to a WorkManager poll.
+         */
+        fun start(context: Context): Boolean {
             val settings = SyncConfigStore(context).load()
-            if (!settings.isUsable) return
-            context.startForegroundService(Intent(context, RealtimeSyncService::class.java))
+            if (!settings.isUsable) return false
+            return try {
+                context.startForegroundService(Intent(context, RealtimeSyncService::class.java))
+                true
+            } catch (refused: Exception) {
+                Log.d(TAG, "Realtime foreground service start refused", refused)
+                false
+            }
         }
 
         fun stop(context: Context) {

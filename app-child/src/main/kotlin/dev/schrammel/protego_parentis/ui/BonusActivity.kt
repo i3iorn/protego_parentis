@@ -230,18 +230,31 @@ class BonusActivity : ParentGatedActivity() {
             finish()
             return
         }
-        sync.publishBonus(minutes, recipient)
-        Audit.record(
-            context = this,
-            actor = AuditActor.PARENT,
-            action = AuditAction.BONUS_GRANTED,
-            subject = recipient
-                ?.let { id -> RosterStore(this).children().firstOrNull { it.id == id }?.name }
-                ?: getString(R.string.requests_target_device),
-            after = Audit.minutes(minutes),
-        )
-        toast(resources.getQuantityString(R.plurals.parent_bonus_sent, minutes, minutes))
-        finish()
+        sync.publishBonus(minutes, recipient) { outcome ->
+            runOnUiThread {
+                when (outcome) {
+                    dev.schrammel.protego_parentis.sync.PublishOutcome.SENT -> {
+                        Audit.record(
+                            context = this,
+                            actor = AuditActor.PARENT,
+                            action = AuditAction.BONUS_GRANTED,
+                            subject = recipient
+                                ?.let { id -> RosterStore(this).children().firstOrNull { it.id == id }?.name }
+                                ?: getString(R.string.requests_target_device),
+                            after = Audit.minutes(minutes),
+                        )
+                        toast(resources.getQuantityString(R.plurals.parent_bonus_sent, minutes, minutes))
+                        finish()
+                    }
+
+                    dev.schrammel.protego_parentis.sync.PublishOutcome.QUEUED ->
+                        toast(R.string.sync_command_queued)
+
+                    dev.schrammel.protego_parentis.sync.PublishOutcome.FAILED ->
+                        toast(R.string.sync_command_not_sent)
+                }
+            }
+        }
     }
 
     // ---------- shared ----------

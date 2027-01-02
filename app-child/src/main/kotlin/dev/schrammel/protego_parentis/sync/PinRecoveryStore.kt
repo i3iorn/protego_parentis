@@ -23,23 +23,46 @@ import java.time.Instant
  */
 class PinRecoveryStore(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE)
 
     // ---- the child's end: the request this phone raised ----
 
-    /** The nonce of the open request, or null when this phone is not asking. */
+    /** The open request this phone raised, or null when this phone is not asking. */
     fun openRequest(): OpenRequest? {
         val nonce = prefs.getString(KEY_OPEN_NONCE, null) ?: return null
         val raisedAt = prefs.getLong(KEY_OPEN_RAISED_AT, 0L)
         if (raisedAt <= 0L) return null
-        return OpenRequest(nonce, Instant.ofEpochMilli(raisedAt))
+        val required = prefs.getLong(KEY_OPEN_REQUIRED_APPROVALS, 0L).toInt()
+        val eligible = prefs.getStringSet(KEY_OPEN_ELIGIBLE_PARENTS, emptySet())
+            .orEmpty()
+            .toSet()
+        return OpenRequest(nonce, Instant.ofEpochMilli(raisedAt), required, eligible)
     }
 
-    fun saveOpenRequest(nonce: String, now: Instant) {
+    /**
+     * Stores a new open request in one atomic commit: fresh nonce, fresh raise
+     * time, quorum snapshot, and NO carried-over approvals from any previous
+     * nonce. Also records the quorum requirement and eligible parent set at
+     * request creation so later roster churn cannot lower quorum mid-flight or
+     * raise it so nobody can reach it.
+     */
+    fun saveOpenRequest(
+        nonce: String,
+        now: Instant,
+        requiredApprovals: Int? = null,
+        eligibleParentIds: Set<String>? = null,
+    ) {
+        val eligible = eligibleParentIds
+            ?: RosterStore(appContext).parents().map { it.id.value }.toSet()
+        val required = (requiredApprovals ?: eligible.size)
+            .coerceIn(1, Defaults.PIN_RECOVERY_QUORUM_MAX)
         prefs.edit(commit = true) {
             putString(KEY_OPEN_NONCE, nonce)
             putLong(KEY_OPEN_RAISED_AT, now.toEpochMilli())
+            putLong(KEY_OPEN_REQUIRED_APPROVALS, required.toLong())
+            putStringSet(KEY_OPEN_ELIGIBLE_PARENTS, HashSet(eligible))
+            remove(KEY_OPEN_APPROVALS)
         }
     }
 
@@ -48,6 +71,8 @@ class PinRecoveryStore(context: Context) {
             remove(KEY_OPEN_NONCE)
             remove(KEY_OPEN_RAISED_AT)
             remove(KEY_OPEN_APPROVALS)
+            remove(KEY_OPEN_REQUIRED_APPROVALS)
+            remove(KEY_OPEN_ELIGIBLE_PARENTS)
         }
     }
 
@@ -131,7 +156,12 @@ class PinRecoveryStore(context: Context) {
         "$KEY_INCOMING_PREFIX$childDevice$field"
 
     /** The request this phone raised, awaiting parent approval. */
-    data class OpenRequest(val nonce: String, val raisedAt: Instant) {
+    data class OpenRequest(
+        val nonce: String,
+        val raisedAt: Instant,
+        val requiredApprovals: Int = 0,
+        val eligibleParentIds: Set<String> = emptySet(),
+    ) {
         /** The TTL is a security property, not a preference; see [Defaults]. */
         fun isExpiredAt(now: Instant): Boolean = now.isAfter(
             raisedAt.plusSeconds(Defaults.PIN_RECOVERY_REQUEST_TTL_MINUTES * 60),
@@ -143,12 +173,34 @@ class PinRecoveryStore(context: Context) {
      * many *distinct* devices have approved — the quorum count. The same
      * device approving twice counts once; approval lists live only as long
      * as the open request they answer.
+     *
+     * Bound to [nonce] and expiry: a mismatched nonce or an expired request
+     * records nothing. An expired request is also cleared so its leftover
+     * votes cannot linger to meet a future request.
      */
-    fun recordApproval(approverDevice: String): Int {
-        val approvals = prefs.getStringSet(KEY_OPEN_APPROVALS, emptySet()).orEmpty() +
-            setOf(approverDevice)
-        prefs.edit(commit = true) { putStringSet(KEY_OPEN_APPROVALS, approvals) }
+    fun recordApproval(
+        approverDevice: String,
+        nonce: String? = null,
+        now: Instant = Instant.now(),
+    ): Int {
+        val open = openRequest() ?: return 0
+        if (open.isExpiredAt(now)) {
+            clearOpenRequest()
+            return 0
+        }
+        if (nonce != null && nonce != open.nonce) return currentApprovals(open).size
+        if (open.eligibleParentIds.isNotEmpty() && approverDevice !in open.eligibleParentIds) {
+            return currentApprovals(open).size
+        }
+        val approvals = currentApprovals(open) + approverDevice
+        prefs.edit(commit = true) { putStringSet(KEY_OPEN_APPROVALS, HashSet(approvals)) }
         return approvals.size
+    }
+
+    private fun currentApprovals(open: OpenRequest): Set<String> {
+        if (open.eligibleParentIds.isEmpty()) return prefs.getStringSet(KEY_OPEN_APPROVALS, emptySet()).orEmpty().toSet()
+        return prefs.getStringSet(KEY_OPEN_APPROVALS, emptySet()).orEmpty()
+            .filterTo(mutableSetOf()) { it in open.eligibleParentIds }
     }
 
     /** A child's request this phone may approve, until it lapses. */
@@ -169,6 +221,8 @@ class PinRecoveryStore(context: Context) {
         const val KEY_OPEN_NONCE = "open_nonce"
         const val KEY_OPEN_RAISED_AT = "open_raised_at"
         const val KEY_OPEN_APPROVALS = "open_approvals"
+        const val KEY_OPEN_REQUIRED_APPROVALS = "open_required_approvals"
+        const val KEY_OPEN_ELIGIBLE_PARENTS = "open_eligible_parents"
 
         const val KEY_INCOMING_PREFIX = "incoming_request:"
         const val KEY_INCOMING_NONCE_SUFFIX = ":nonce"

@@ -9,6 +9,7 @@ import dev.schrammel.protego_parentis.rules.RequestCoordinator
 import dev.schrammel.protego_parentis.security.KeystoreSigner
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_APP_VERSION
+import dev.schrammel.protego_parentis.sync.core.PollCursor
 import dev.schrammel.protego_parentis.sync.core.Admission
 import dev.schrammel.protego_parentis.sync.core.Admittance
 import dev.schrammel.protego_parentis.sync.core.DecryptResult
@@ -154,46 +155,96 @@ class SyncReceiver(
                 return@execute
             }
 
+            val limitedUntil = config.rateLimitedUntil()
+            if (limitedUntil != null) {
+                onFinished(RESULT_RATE_LIMITED)
+                return@execute
+            }
+
             val client = Transports.of(settings)
-            // A little overlap on the window, because ntfy filters by whole
-            // seconds and a message published in the same second as the last poll
-            // would otherwise be missed. The replay guard removes the duplicates.
-            // A child-settable wall clock can leave lastPolledAt in the future;
-            // treating that as a valid cursor would poison `since` and ignore
-            // every poll until the real clock caught up.
-            val since = pollSince(config.lastPolledAt(), Instant.now())
+            val topic = settings.topic
 
-            when (val result = client.poll(since)) {
-                is TransportResult.Failed -> {
-                    health.record(SyncHealthCheck.Stage.POLL, success = false)
-                    // The message is a transport error, never message content.
-                    Diagnostics.record(
-                        appContext,
-                        DiagnosticEvent.SYNC_POLL_FAILED,
-                        buildMap {
-                            put("kind", result.kind.ordinal.toLong())
-                            result.httpStatus?.let { put("httpStatus", it.toLong()) }
+            fun nextCursor(): PollCursor {
+                val serverCursor = config.serverPollCursor(topic)
+                return if (serverCursor.afterMessageId != null || serverCursor.sinceTimeSeconds != null) {
+                    PollCursor(
+                        sinceTimeSeconds = serverCursor.sinceTimeSeconds?.let {
+                            (it - POLL_OVERLAP_SECONDS).coerceAtLeast(0L)
                         },
+                        afterMessageId = serverCursor.afterMessageId,
                     )
-                    onFinished(result.message)
-                }
-
-                is TransportResult.Ok -> {
-                    health.record(SyncHealthCheck.Stage.POLL, success = true)
-                    val applied = result.value.count { envelope -> apply(key, envelope) }
-                    config.recordPolledAt(Instant.now())
-                    replica.keepReplicaCurrent()
-                    Diagnostics.record(
-                        appContext,
-                        DiagnosticEvent.SYNC_POLLED,
-                        mapOf(
-                            "received" to result.value.size.toLong(),
-                            "applied" to applied.toLong(),
-                        ),
-                    )
-                    onFinished("$applied applied")
+                } else {
+                    PollCursor(sinceTimeSeconds = pollSince(config.lastPolledAt(), Instant.now()).epochSecond)
                 }
             }
+
+            // Paginate while truncated (#496): the relay (or our per-page budget)
+            // only gives 200 messages at a time. Advance the durable cursor after
+            // EACH page to that page's last included message marker, never past
+            // what was actually read, so fragments spanning page boundaries and
+            // tail messages beyond position 200 are applied, not skipped.
+            var pages = 0
+            var totalReceived = 0
+            var totalApplied = 0
+            var lastPageTruncated = false
+            while (pages < MAX_POLL_PAGES_PER_RUN) {
+                val cursorBeforePage = nextCursor()
+                when (val result = client.pollBatch(cursorBeforePage)) {
+                    is TransportResult.Failed -> {
+                        if (result.httpStatus == 429) {
+                            config.recordRateLimit(result.retryAfterSeconds)
+                        }
+                        health.record(SyncHealthCheck.Stage.POLL, success = false)
+                        // The message is a transport error, never message content.
+                        Diagnostics.record(
+                            appContext,
+                            DiagnosticEvent.SYNC_POLL_FAILED,
+                            buildMap {
+                                put("kind", result.kind.ordinal.toLong())
+                                result.httpStatus?.let { put("httpStatus", it.toLong()) }
+                            },
+                        )
+                        // Any pages already fetched durably advanced the cursor.
+                        onFinished(result.message)
+                        return@execute
+                    }
+
+                    is TransportResult.Ok -> {
+                        val batch = result.value
+                        pages++
+                        totalReceived += batch.envelopes.size
+                        totalApplied += batch.envelopes.count { envelope -> apply(key, envelope) }
+                        config.recordPollCursor(
+                            topic = topic,
+                            serverTimeSeconds = batch.lastMessageTimeSeconds ?: batch.serverTimeSeconds,
+                            messageId = batch.lastMessageId,
+                        )
+                        lastPageTruncated = batch.truncated
+                        if (!batch.truncated || batch.envelopes.isEmpty()) break
+                        val cursorAfterPage = nextCursor()
+                        val noProgress = cursorAfterPage.afterMessageId == cursorBeforePage.afterMessageId &&
+                            cursorAfterPage.sinceTimeSeconds == cursorBeforePage.sinceTimeSeconds
+                        if (noProgress) break
+                    }
+                }
+            }
+
+            health.record(SyncHealthCheck.Stage.POLL, success = true)
+            config.clearRateLimit()
+            replica.keepReplicaCurrent()
+            publisher.flushOutbox()
+            Diagnostics.record(
+                appContext,
+                DiagnosticEvent.SYNC_POLLED,
+                mapOf(
+                    "received" to totalReceived.toLong(),
+                    "applied" to totalApplied.toLong(),
+                ),
+            )
+            if (lastPageTruncated) {
+                ParentPollWorker.pollSoon(appContext)
+            }
+            onFinished("$totalApplied applied")
         }
     }
 
@@ -283,7 +334,7 @@ class SyncReceiver(
 
     /** Refuses a message that decrypted fine but is too old, too new, or already seen. */
     private fun admitReplay(message: SyncMessage, now: Instant, seen: List<SeenMessage>): Boolean {
-        val admission = ReplayGuard.admit(message, now, seen, trustedFloor = config.replayFloor())
+        val admission = ReplayGuard.admit(message, now, seen, trustedFloor = config.replayFloor(now))
         if (admission is Admission.Reject) {
             Log.w(TAG, "Refused message ${message.id}: ${admission.reason}")
             Diagnostics.record(
@@ -349,7 +400,7 @@ class SyncReceiver(
     /** Marks an admitted message seen, so a later replay of it is refused. */
     private fun rememberReplay(message: SyncMessage, now: Instant, seen: List<SeenMessage>) {
         val remembered = ReplayGuard.remember(message, now, seen)
-        config.rememberSeen(remembered.seen)
+        config.rememberSeen(remembered.seen, now)
         if (remembered.droppedWhileFresh > 0) {
             // The ceiling was reached, which real traffic does not do. Ids were
             // discarded while the messages they name could still be replayed, so
@@ -375,6 +426,7 @@ class SyncReceiver(
 
         /** Returned when a gated poll was skipped because the last one is fresh. */
         const val RESULT_SKIPPED_FRESH = "skipped: recently polled"
+        const val RESULT_RATE_LIMITED = "rate limited"
 
         private const val TAG = "DementorSync"
     }
@@ -395,10 +447,20 @@ internal const val POLL_CURSOR_FUTURE_TOLERANCE_SECONDS = 60L
  * one-shot commands like LOCK_NOW.
  */
 internal fun pollSince(lastPolledAt: Instant, now: Instant): Instant {
-    val anchor = if (lastPolledAt.isAfter(now.plusSeconds(POLL_CURSOR_FUTURE_TOLERANCE_SECONDS))) {
-        now
-    } else {
-        lastPolledAt
+    // NEVER return a future `since` — ntfy filters by server timestamp, so even a
+    // cursor 6–59s ahead of now (within the old 60s tolerance) asked ntfy for
+    // future messages, got an empty reply and recorded success, losing that slice.
+    if (lastPolledAt.epochSecond <= 0L) {
+        return now.minusSeconds(DEFAULT_POLL_LOOKBACK_SECONDS)
     }
-    return anchor.minusSeconds(POLL_OVERLAP_SECONDS)
+    if (lastPolledAt.isAfter(now)) {
+        return now.minusSeconds(POLL_OVERLAP_SECONDS)
+    }
+    return lastPolledAt.minusSeconds(POLL_OVERLAP_SECONDS)
 }
+
+/** First-ever poll lookback window (one hour of relay cache). */
+internal const val DEFAULT_POLL_LOOKBACK_SECONDS = 3600L
+
+/** Max pages fetched in one poll run before draining remaining backlog via a follow-up poll. */
+internal const val MAX_POLL_PAGES_PER_RUN = 5

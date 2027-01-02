@@ -64,7 +64,7 @@ internal class TelemetryInboundHandler(
      * shutdown is exactly that with a reason attached.
      */
     fun rememberStopping(message: SyncMessage): Boolean {
-        heartbeats.recordStopped(message.sentAt)
+        heartbeats.recordStoppedFor(message.sender, message.sentAt)
         return true
     }
 
@@ -91,18 +91,22 @@ internal class TelemetryInboundHandler(
             AuditReplication(appContext).entries().count { it.by == message.sender }.toLong()
         }.getOrDefault(0L)
 
-        if (!heartbeats.historySuspect && IntegrityRules.historyRewritten(heartbeats.latest, arrived, heldFromDevice)) {
-            heartbeats.historySuspect = true
-            // The moment this is set is the only moment worth announcing —
-            // heartbeats arrive every 15-60 seconds and the flag never clears
-            // once raised (see the comment above), so without the guard this
-            // would fire on every single tick from here on.
+        // Compare only against this sender's own previous heartbeat — never the
+        // last heartbeat from some other child. Two different children's chains
+        // naturally have different heads and different counts (#483).
+        val previousForDevice = heartbeats.latestFor(message.sender)
+        if (!heartbeats.historySuspectFor(message.sender) &&
+            IntegrityRules.historyRewritten(previousForDevice, arrived, heldFromDevice)
+        ) {
+            heartbeats.setHistorySuspectFor(message.sender, true)
             notifier.notifyAuditTamper()
         }
 
-        heartbeats.latest = arrived
-        // The device has spoken, so the next stretch of silence gets its own alert.
-        heartbeats.silenceAlerted = false
+        val stored = heartbeats.recordHeartbeatFor(message.sender, arrived)
+        // The device has spoken, so the next stretch of silence gets its own alert
+        // — but only when the heartbeat was actually accepted and stored, never
+        // when dropped as older than what we already hold.
+        if (stored) heartbeats.setSilenceAlertedFor(message.sender, false)
         return true
     }
 

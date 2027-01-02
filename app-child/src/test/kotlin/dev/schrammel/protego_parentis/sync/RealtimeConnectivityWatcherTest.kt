@@ -30,13 +30,18 @@ class RealtimeConnectivityWatcherTest {
      * refuses to store anything sealed — which would leave every settings read
      * seeing an unconfigured family. Writing the value under the *legacy* key
      * instead exercises the migration path, which returns the plaintext it was
-     * asked to migrate even when sealing it fails. [SyncConfigStore.join] must
-     * have run first: its own store step removes the legacy key.
+     * asked to migrate even when sealing it fails. Seeded directly because
+     * [SyncConfigStore.join] refuses unsealable input and commits nothing.
      */
     private fun joinWithPassphrase(token: FamilyToken, passphrase: String) {
-        SyncConfigStore(context).join(token, passphrase)
         context.getSharedPreferences(SyncConfigStore.FILE_NAME, Context.MODE_PRIVATE)
-            .edit { putString(SyncConfigStore.KEY_PASSPHRASE_LEGACY, passphrase) }
+            .edit {
+                putBoolean(SyncConfigStore.KEY_ENABLED, true)
+                putString(SyncConfigStore.KEY_TRANSPORT, token.kind.name)
+                putString(SyncConfigStore.KEY_SERVER, token.serverUrl)
+                putString(SyncConfigStore.KEY_TOPIC, token.topic)
+                putString(SyncConfigStore.KEY_PASSPHRASE_LEGACY, passphrase)
+            }
     }
 
     @Test
