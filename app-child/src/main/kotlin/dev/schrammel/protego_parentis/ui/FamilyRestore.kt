@@ -177,7 +177,9 @@ internal class FamilyRestore(private val effects: Effects) {
 
         override fun announceSelf() = sync.announceSelf(force = true)
 
-        override fun startRealtime() = RealtimeSyncService.start(appContext)
+        override fun startRealtime() {
+            RealtimeSyncService.start(appContext)
+        }
 
         private fun prefs(file: String): SharedPreferences =
             appContext.getSharedPreferences(file, Context.MODE_PRIVATE)

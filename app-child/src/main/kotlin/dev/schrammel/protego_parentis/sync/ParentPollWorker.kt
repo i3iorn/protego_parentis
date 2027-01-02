@@ -166,6 +166,21 @@ class ParentPollWorker(
             )
         }
 
+        /** Enqueues one immediate reconciliation poll (coalesced if already queued). */
+        fun pollSoon(context: Context) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$NAME-now",
+                androidx.work.ExistingWorkPolicy.KEEP,
+                androidx.work.OneTimeWorkRequestBuilder<ParentPollWorker>()
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiredNetworkType(NetworkType.CONNECTED)
+                            .build(),
+                    )
+                    .build(),
+            )
+        }
+
         /** Stops the polling when this phone is no longer a parent's. */
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(NAME)
