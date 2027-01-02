@@ -364,8 +364,8 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             // "Rules" opens the map: every control, its state, and the worked
             // examples one tap away (P2.6).
             HomeDestination.RULES -> RulesEntry.launchControl(this, destination)
-            HomeDestination.CONTEXT_RULES -> startActivity(ContextRulesActivity.intent(this))
             HomeDestination.CATEGORIES,
+            HomeDestination.CONTEXT_RULES,
             HomeDestination.APP_LIMITS,
             HomeDestination.APP_CONTROL,
             HomeDestination.WEB_FILTER,

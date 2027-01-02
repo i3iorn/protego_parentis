@@ -16,6 +16,7 @@ import dev.schrammel.protego_parentis.rules.snapshot
 import dev.schrammel.protego_parentis.security.DeviceRole
 import dev.schrammel.protego_parentis.security.RoleStore
 import dev.schrammel.protego_parentis.sync.core.DeviceId
+import dev.schrammel.protego_parentis.sync.toSyncRole
 import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.StateOp
 import java.time.Instant
@@ -617,6 +618,58 @@ class PolicyReplication(context: Context) {
 
             putMembers("$root/$PATH_DISABLED_FEATURES", snapshot.disabledFeatures)
         }
+    }
+
+    /**
+     * Writes only the given web-filter fields into [childId]'s replicated policy
+     * (#519), never flattening untouched local defaults over a child's real
+     * settings and never touching this phone's own stores. Returns false when
+     * this phone lacks an identity or may not write those paths.
+     */
+    fun patchWebFilter(
+        childId: DeviceId,
+        profile: DnsProfile? = null,
+        customHost: String? = null,
+        safeSearch: Boolean? = null,
+        youtube: Boolean? = null,
+        incognito: Boolean? = null,
+        suspendBrowsers: Boolean? = null,
+    ): Boolean {
+        val fields = buildMap<String, String> {
+            profile?.let { put(PATH_WEB_PROFILE, it.name) }
+            customHost?.let { put(PATH_WEB_CUSTOM_HOST, it) }
+            safeSearch?.let { put(PATH_WEB_SAFE_SEARCH, it.toString()) }
+            youtube?.let { put(PATH_WEB_YOUTUBE, it.toString()) }
+            incognito?.let { put(PATH_WEB_INCOGNITO, it.toString()) }
+            suspendBrowsers?.let { put(PATH_WEB_SUSPEND_BROWSERS, it.toString()) }
+        }
+        return writePartialFields(childId, fields)
+    }
+
+    /** As [patchWebFilter], for the daily goal fields only. */
+    fun patchGoal(
+        childId: DeviceId,
+        enabled: Boolean? = null,
+        maxMinutes: Int? = null,
+        prize: String? = null,
+    ): Boolean {
+        val fields = buildMap<String, String> {
+            enabled?.let { put(PATH_GOAL_ENABLED, it.toString()) }
+            maxMinutes?.let { put(PATH_GOAL_MAX_MINUTES, it.toString()) }
+            prize?.let { put(PATH_GOAL_PRIZE, it) }
+        }
+        return writePartialFields(childId, fields)
+    }
+
+    private fun writePartialFields(childId: DeviceId, fields: Map<String, String>): Boolean {
+        if (fields.isEmpty()) return true
+        val origin = LocalDeviceId.current() ?: return false
+        val role = RoleStore(appContext).roleOrChild.toSyncRole()
+        val root = "${ReplicationRules.POLICY}/${childId.value}"
+        val prefixed = fields.mapKeys { (suffix, _) -> "$root/$suffix" }
+        if (prefixed.keys.any { !ReplicationRules.mayWrite(role, it, DeviceId(origin)) }) return false
+        state.writeAll(prefixed, origin, role)
+        return true
     }
 
     private companion object {

@@ -74,10 +74,10 @@ object RulesEntry {
             RuleTargets.putExtra(Intent(context, CategoriesActivity::class.java), childId)
         HomeDestination.APP_LIMITS -> AppLimitsActivity.intent(context, childId)
         HomeDestination.APP_CONTROL -> AppControlActivity.intent(context, childId)
-        HomeDestination.WEB_FILTER -> WebFilterActivity.intent(context)
+        HomeDestination.WEB_FILTER -> WebFilterActivity.intent(context, childId)
         HomeDestination.PLACES -> PlacesActivity.intent(context, childId)
         HomeDestination.NIGHTSCOUT -> NightscoutActivity.intent(context)
-        HomeDestination.GOAL -> Intent(context, GoalActivity::class.java)
+        HomeDestination.GOAL -> GoalActivity.intent(context, childId)
         // Bonus time is one screen on either phone: it applies locally where
         // the grant store lives and sends a message where it does not, and
         // which of those this is follows from whose phone this is — see
