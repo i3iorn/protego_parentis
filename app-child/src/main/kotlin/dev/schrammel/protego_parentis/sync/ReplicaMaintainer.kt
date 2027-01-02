@@ -120,7 +120,7 @@ internal class ReplicaMaintainer(
         }
 
         val applied = state.receive(allowed)
-        if (applied.isNotEmpty()) onStateChanged(applied)
+        if (applied.isNotEmpty()) onStateChanged(applied, senderId)
         return applied.isNotEmpty()
     }
 
@@ -211,7 +211,7 @@ internal class ReplicaMaintainer(
      * message or another device's telemetry arriving should not cost a policy
      * re-evaluation on the managed phone.
      */
-    private fun onStateChanged(applied: List<StateOp>) {
+    private fun onStateChanged(applied: List<StateOp>, senderId: DeviceId? = null) {
         val sections = StateShards.sectionsOf(applied.map { it.path })
 
         if (ReplicationRules.POLICY in sections && roles.roleOrChild == DeviceRole.CHILD) {
@@ -262,7 +262,8 @@ internal class ReplicaMaintainer(
         // that moment. Recorded here rather than derived from the ops, which
         // carry a logical clock and no wall-clock time at all.
         if (ReplicationRules.TELEMETRY in sections && roles.roleOrChild == DeviceRole.PARENT) {
-            telemetry.markSummaryHeard(applied)
+            TelemetryReplication(appContext).noteInboundTelemetry(applied)
+            telemetry.markSummaryHeard(applied, senderId?.value)
         }
     }
 

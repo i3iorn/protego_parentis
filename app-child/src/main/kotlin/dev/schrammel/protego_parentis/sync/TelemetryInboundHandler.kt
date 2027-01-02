@@ -145,24 +145,34 @@ internal class TelemetryInboundHandler(
         val allowed = message.longField(FIELD_ALLOWED)?.toInt() ?: 0
         val bonus = message.longField(FIELD_BONUS)?.toInt() ?: 0
         val used = message.longField(FIELD_USED)?.toInt() ?: 0
+        val remaining = message.longField(FIELD_REMAINING)?.toInt()
+            ?: (allowed + bonus - used).coerceAtLeast(0)
+        val level = message.longField(FIELD_LEVEL)?.toInt() ?: 0
+        val apps = message.fields
+            .filterKeys { it.startsWith(FIELD_APP_PREFIX) }
+            .toSortedMap(compareBy { it.removePrefix(FIELD_APP_PREFIX).toIntOrNull() ?: 0 })
+            .values
+            .mapNotNull(::parseAppTime)
+            .take(MAX_SUMMARY_APPS)
 
-        TelemetryReplication(appContext).report(
-            usedMinutes = used,
-            allowedMinutes = allowed,
-            bonusMinutes = bonus,
-            // Older senders didn't send this; fall back to the old (slightly
-            // lossy) computation rather than dropping the message.
-            remainingMinutes = message.longField(FIELD_REMAINING)?.toInt()
-                ?: (allowed + bonus - used).coerceAtLeast(0),
-            level = message.longField(FIELD_LEVEL)?.toInt() ?: 0,
-            topApps = message.fields
-                .filterKeys { it.startsWith(FIELD_APP_PREFIX) }
-                .toSortedMap(compareBy { it.removePrefix(FIELD_APP_PREFIX).toIntOrNull() ?: 0 })
-                .values
-                .mapNotNull(::parseAppTime)
-                .take(MAX_SUMMARY_APPS),
+        // File under the AUTHENTICATED sender child id in this phone's local cache
+        // (#520): a parent role cannot write telemetry replica paths anyway
+        // (mayWrite restricts TELEMETRY to CHILD), and attributing by `origin` or
+        // LocalDeviceId would misfile or drop legacy summaries. Never touch shared
+        // flat replica registers here — that is what caused sibling fights.
+        LegacyTelemetryCache(appContext).recordLegacySummary(
+            childId = message.sender,
+            fields = mapOf(
+                "used" to used.toString(),
+                "allowed" to allowed.toString(),
+                "bonus" to bonus.toString(),
+                "remaining" to remaining.toString(),
+                "level" to level.toString(),
+            ),
+            apps = apps,
+            heardAtEpochMs = message.sentAt.toEpochMilli(),
         )
-        summaries.markHeard(message.sentAt)
+        summaries.markHeardForChildren(listOf(message.sender), message.sentAt)
         return true
     }
 
@@ -230,7 +240,16 @@ internal class TelemetryInboundHandler(
      * logical clock and no wall-clock time at all. Called from
      * [ReplicaMaintainer]'s `onStateChanged` whenever a telemetry op just arrived.
      */
-    fun markSummaryHeard(applied: List<dev.schrammel.protego_parentis.sync.core.StateOp> = emptyList()) {
+    fun markSummaryHeard(
+        applied: List<dev.schrammel.protego_parentis.sync.core.StateOp> = emptyList(),
+        authenticatedSenderId: String? = null,
+    ) {
+        if (!authenticatedSenderId.isNullOrBlank()) {
+            // Attribute by authenticated message.sender only (#520): never let
+            // op.origin labels in a batch attribute freshness to other children.
+            summaries.markHeardForChildren(listOf(authenticatedSenderId))
+            return
+        }
         val origins = applied
             .filter { it.path.startsWith("${ReplicationRules.TELEMETRY}${ReplicationRules.SEPARATOR}") }
             .map { it.origin }

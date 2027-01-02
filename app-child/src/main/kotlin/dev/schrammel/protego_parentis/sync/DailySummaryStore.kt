@@ -90,9 +90,14 @@ class DailySummaryStore(context: Context) {
         )
     }
 
-    private fun lastHeardAt(childId: DeviceId?): Instant? =
-        (if (childId != null) prefs.instantOrNull(KEY_AT_PREFIX + childId.value) else null)
-            ?: prefs.instantOrNull(KEY_AT)
+    /**
+     * Last-heard moment for [childId]. When [childId] is known, NEVER fall back to
+     * the global `at` stamp — a sibling's fresh report must not make a silent or
+     * never-heard child look recently heard (#520).
+     */
+    internal fun lastHeardAt(childId: DeviceId?): Instant? =
+        if (childId != null) prefs.instantOrNull(KEY_AT_PREFIX + childId.value)
+        else prefs.instantOrNull(KEY_AT)
 
     /** Notes that fresh telemetry landed, for the "as of" line on the dashboard. */
     fun markHeard(at: Instant = Instant.now()) {
