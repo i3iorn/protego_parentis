@@ -65,6 +65,10 @@ internal class DeviceTrustHandler(
         if (roster.devices.any { it.id == vouch.id }) return false
 
         roster.enrol(vouch)
+        // Re-approving a device is a person (or a trusted parent's explicit vouch)
+        // deciding to trust it again — the moment HeartbeatStore's tamper flag is
+        // documented to clear.
+        HeartbeatStore(appContext).clearHistorySuspect(vouch.id.value)
         val name = vouch.name.ifBlank { vouch.id.value }
         Audit.record(
             context = appContext,

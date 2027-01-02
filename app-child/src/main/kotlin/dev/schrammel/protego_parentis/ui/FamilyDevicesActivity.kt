@@ -15,6 +15,7 @@ import dev.schrammel.protego_parentis.audit.Audit
 import dev.schrammel.protego_parentis.model.AuditAction
 import dev.schrammel.protego_parentis.model.AuditActor
 import dev.schrammel.protego_parentis.security.RoleStore
+import dev.schrammel.protego_parentis.sync.HeartbeatStore
 import dev.schrammel.protego_parentis.sync.RosterStore
 import dev.schrammel.protego_parentis.sync.SyncConfigStore
 import dev.schrammel.protego_parentis.sync.SyncCoordinator
@@ -385,6 +386,7 @@ class FamilyDevicesActivity : ParentGatedActivity() {
             .setPositiveButton(R.string.devices_approve) { _, _ ->
                 val approved = roster.approve(device.id, name.text.toString())
                 if (approved != null) {
+                    HeartbeatStore(this@FamilyDevicesActivity).clearHistorySuspect(approved.id.value)
                     Audit.record(
                         context = this,
                         actor = AuditActor.PARENT,
@@ -427,6 +429,7 @@ class FamilyDevicesActivity : ParentGatedActivity() {
                 // left pending rather than trusted as a parent.
                 val approved = roster.approve(device.id, device.name, expectedRole = SyncRole.CHILD)
                 if (approved != null) {
+                    HeartbeatStore(this@FamilyDevicesActivity).clearHistorySuspect(approved.id.value)
                     Audit.record(
                         context = this,
                         actor = AuditActor.PARENT,
