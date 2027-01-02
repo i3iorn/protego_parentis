@@ -1,6 +1,7 @@
 package dev.schrammel.protego_parentis.sync
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -63,15 +64,25 @@ class ParentPollWorker(
         sync.announceSelf()
 
         val finished = CountDownLatch(1)
-        sync.pollNow { finished.countDown() }
+        val outcome = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        sync.pollNow { summary ->
+            outcome.set(summary)
+            finished.countDown()
+        }
 
-        return if (finished.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            checkForSilence(context)
-            Result.success()
-        } else {
+        return if (!finished.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             // A stuck network call, not a permanent failure. Let WorkManager back
             // off and try again rather than giving up on this phone entirely.
             Result.retry()
+        } else if (outcome.get() == SyncReceiver.RESULT_RATE_LIMITED ||
+            SyncConfigStore(context).rateLimitedUntil() != null
+        ) {
+            // 429 / Retry-After active: let WorkManager retry with its backoff
+            // rather than reporting a fresh sync or hammering immediately.
+            Result.retry()
+        } else {
+            checkForSilence(context)
+            Result.success()
         }
     }
 
@@ -147,6 +158,7 @@ class ParentPollWorker(
         private const val NAME = "parent-poll"
         private const val TIMEOUT_SECONDS = 45L
         private const val INTERVAL_MINUTES = 15L
+        private const val BACKOFF_SECONDS = 30L
 
         /** Idempotent: safe to call on every launch. */
         fun schedule(context: Context) {
@@ -158,7 +170,7 @@ class ParentPollWorker(
                 PeriodicWorkRequestBuilder<ParentPollWorker>(
                     INTERVAL_MINUTES,
                     TimeUnit.MINUTES,
-                ).setConstraints(
+                ).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS).setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build(),
@@ -172,6 +184,7 @@ class ParentPollWorker(
                 "$NAME-now",
                 androidx.work.ExistingWorkPolicy.KEEP,
                 androidx.work.OneTimeWorkRequestBuilder<ParentPollWorker>()
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(NetworkType.CONNECTED)

@@ -1661,4 +1661,6 @@ On a phone that is not yet managed, open Settings → Apps → [this app] →
     <string name="family_disbanded_leave_action">Leave family</string>
     <string name="family_disbanded_leave_body">Disconnect this phone from the family now? Rules already on this phone stay until changed with the PIN.</string>
     <string name="family_disbanded_dismiss_action">Dismiss</string>
+    <string name="sync_command_queued">Queued — will send when connected</string>
+    <string name="sync_command_not_sent">Not sent — check connection and try again</string>
 </resources>

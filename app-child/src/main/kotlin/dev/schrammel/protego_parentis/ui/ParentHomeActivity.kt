@@ -490,9 +490,22 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
             R.string.parent_lock_confirm_body,
             R.string.parent_row_lock,
         ) {
-            sync.publishLockNow()
-            Audit.record(this, AuditActor.PARENT, AuditAction.DEVICE_LOCKED)
-            toast(R.string.parent_lock_sent)
+            sync.publishLockNow { outcome ->
+                runOnUiThread {
+                    when (outcome) {
+                        dev.schrammel.protego_parentis.sync.PublishOutcome.SENT -> {
+                            Audit.record(this, AuditActor.PARENT, AuditAction.DEVICE_LOCKED)
+                            toast(R.string.parent_lock_sent)
+                        }
+
+                        dev.schrammel.protego_parentis.sync.PublishOutcome.QUEUED ->
+                            toast(R.string.sync_command_queued, Toast.LENGTH_LONG)
+
+                        dev.schrammel.protego_parentis.sync.PublishOutcome.FAILED ->
+                            toast(R.string.sync_command_not_sent, Toast.LENGTH_LONG)
+                    }
+                }
+            }
         }
     }
 
@@ -504,13 +517,25 @@ class ParentHomeActivity : ParentRoleActivity(), HomeDestinationHandler {
      */
     private fun locate() {
         if (!reachable()) return
-        sync.publishLocateRequest()
-        Audit.record(this, AuditActor.PARENT, AuditAction.LOCATE_REQUESTED)
-        toast(R.string.parent_locate_sent)
-        // Straight to where the answer lands. Asking from here and displaying
-        // the result on another screen meant a position could arrive correctly
-        // and never be seen — which reads exactly like the request having failed.
-        startActivity(ParentDeviceActivity.intent(this))
+        sync.publishLocateRequest { outcome ->
+            runOnUiThread {
+                when (outcome) {
+                    dev.schrammel.protego_parentis.sync.PublishOutcome.SENT -> {
+                        Audit.record(this, AuditActor.PARENT, AuditAction.LOCATE_REQUESTED)
+                        toast(R.string.parent_locate_sent)
+                        startActivity(ParentDeviceActivity.intent(this))
+                    }
+
+                    dev.schrammel.protego_parentis.sync.PublishOutcome.QUEUED -> {
+                        toast(R.string.sync_command_queued, Toast.LENGTH_LONG)
+                        startActivity(ParentDeviceActivity.intent(this))
+                    }
+
+                    dev.schrammel.protego_parentis.sync.PublishOutcome.FAILED ->
+                        toast(R.string.sync_command_not_sent, Toast.LENGTH_LONG)
+                }
+            }
+        }
     }
 
     /**

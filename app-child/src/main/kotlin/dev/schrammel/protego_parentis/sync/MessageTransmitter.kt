@@ -18,19 +18,38 @@ import dev.schrammel.protego_parentis.sync.core.deviceId
 import dev.schrammel.protego_parentis.sync.core.publicKeyBase64
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Outcome observed by the caller of a one-shot publish.
+ * - SENT: the relay confirmed 2xx and stored the body as a message (no attachment conversion).
+ * - QUEUED: the first attempt failed transiently and the command was persisted to
+ *   the durable outbox for bounded retry.
+ * - FAILED: not delivered and not durably queued.
+ */
+enum class PublishOutcome { SENT, QUEUED, FAILED }
 
 /**
  * How a message physically leaves the phone: sign, seal, fragment, send, and
  * record the outcome — split out from [SyncPublisher], which decides *what*
- * goes out (one method per message type, formatting fields) but should not
- * also own *how*. Every one of [SyncPublisher]'s ~25 `publish*` methods ends
- * up here through the same one call, unchanged by this split.
+ * goes out (one method per message type, formatting fields).
+ *
+ * `onSent` is invoked at most once with the first outcome. Once QUEUED, delivery
+ * retries continue silently in the background via [OneShotOutbox] until the
+ * command's TTL expires. All retries re-send byte-identical ciphertext chunks
+ * with the original message id, so receiver replay dedup makes retries safe.
  */
 internal class MessageTransmitter(
     context: Context,
     private val config: SyncConfigStore,
     private val roles: RoleStore,
     private val signer: Signer,
+    private val now: () -> Instant = { Instant.now() },
+    private val outbox: OneShotOutbox = OneShotOutbox(context),
+    private val scheduleRetry: (Long, () -> Unit) -> Unit = { delayMs, action ->
+        RETRY_SCHEDULER.schedule(action, delayMs.coerceAtLeast(1_000L), TimeUnit.MILLISECONDS)
+    },
 ) {
 
     private val appContext = context.applicationContext
@@ -38,47 +57,33 @@ internal class MessageTransmitter(
 
     internal fun syncRole(): SyncRole = roles.roleOrChild.toSyncRole()
 
-    /**
-     * [id] is a parameter only because of the chat.
-     *
-     * A chat message is stored on the sending phone the moment it is typed, and
-     * then comes back off the relay like everything else. [SyncReceiver.apply]
-     * normally drops a phone's own messages by comparing the sender to this
-     * device's id — but that id is read from the keystore and is the empty
-     * string when the keystore call fails, and an empty id matches nothing.
-     * Giving the stored copy and the published message the same id means the
-     * conversation stays right even in that case, instead of quietly doubling
-     * every line.
-     */
     fun send(
         type: SyncMessageType,
         fields: Map<String, String>,
         id: String = UUID.randomUUID().toString(),
-        onSent: () -> Unit = {},
+        onSent: (PublishOutcome) -> Unit = {},
     ) {
         val settings = config.load()
-        if (!settings.isUsable) return
+        if (!settings.isUsable) {
+            onSent(PublishOutcome.FAILED)
+            return
+        }
 
         SyncKeying.execute {
             val key = SyncKeying.keyFor(settings)
             if (key == null) {
-                // Otherwise this fails with no trace anywhere: not a log line, not
-                // a toast, nothing on the ntfy topic to notice is missing. A
-                // publish that never left the phone deserves exactly as loud a
-                // record as one the server refused.
                 Diagnostics.record(appContext, DiagnosticEvent.SYNC_KEY_UNAVAILABLE)
+                onSent(PublishOutcome.FAILED)
                 return@execute
             }
 
-            // Signing can fail on a phone whose keystore has been invalidated.
-            // Publishing unsigned would be worse than not publishing: every
-            // receiver refuses it anyway, and the sender would think it had spoken.
+            val createdAt = now()
             val signed = runCatching {
                 val message = SyncMessage(
                     id = id,
                     type = type,
                     sender = signer.deviceId.value,
-                    sentAt = Instant.now(),
+                    sentAt = createdAt,
                     fields = fields,
                     senderKey = signer.publicKeyBase64,
                     senderRole = syncRole(),
@@ -89,45 +94,196 @@ internal class MessageTransmitter(
                 Log.w(TAG, "Could not sign; nothing published", it)
                 Diagnostics.record(appContext, DiagnosticEvent.SYNC_PUBLISH_FAILED)
                 health.record(SyncHealthCheck.Stage.PUBLISH, success = false)
+                onSent(PublishOutcome.FAILED)
                 return@execute
             }
 
-            val transport = Transports.of(settings)
             val sealed = MessageCrypto.seal(key, signed)
+            val transport = Transports.of(settings)
             val chunks = MessageFragments.split(id, sealed, transport.maxEnvelopeChars)
 
-            // One failure stops the rest: a partial group the receiver can
-            // never complete is no different from the message never having
-            // been sent, so there is nothing to gain from spending the
-            // remaining chunks' worth of quota on a group already lost.
+            // Honour an existing rate-limit window without touching the relay.
+            val limitedUntil = config.rateLimitedUntil(createdAt)
+            if (limitedUntil != null) {
+                val queued = enqueueOutboxIfEligible(
+                    id = id,
+                    type = type,
+                    chunks = chunks,
+                    createdAtMs = createdAt.toEpochMilli(),
+                    nextAttemptMs = maxOf(limitedUntil.toEpochMilli(), createdAt.plusSeconds(5).toEpochMilli()),
+                    attempts = 1,
+                )
+                onSent(if (queued) PublishOutcome.QUEUED else PublishOutcome.FAILED)
+                return@execute
+            }
+
+            // One failure stops the remaining chunks of this attempt (never upload
+            // tail chunks of a group whose head failed). Retry re-sends ALL chunks
+            // of the same group id so FragmentAssembler can complete the group.
             var sent: TransportResult<Unit> = TransportResult.Ok(Unit)
             for (chunk in chunks) {
                 sent = transport.publish(chunk)
                 if (sent is TransportResult.Failed) break
             }
 
-            if (sent is TransportResult.Ok) onSent()
-            health.record(SyncHealthCheck.Stage.PUBLISH, success = sent is TransportResult.Ok)
-            Diagnostics.record(
-                appContext,
-                if (sent is TransportResult.Ok) {
-                    DiagnosticEvent.SYNC_PUBLISHED
+            if (sent is TransportResult.Ok) {
+                config.clearRateLimit()
+                outbox.remove(id)
+                health.record(SyncHealthCheck.Stage.PUBLISH, success = true)
+                Diagnostics.record(
+                    appContext,
+                    DiagnosticEvent.SYNC_PUBLISHED,
+                    buildMap {
+                        put("type", type.ordinal.toLong())
+                        if (chunks.size > 1) put("chunks", chunks.size.toLong())
+                    },
+                )
+                onSent(PublishOutcome.SENT)
+            } else {
+                val failure = sent as TransportResult.Failed
+                health.record(SyncHealthCheck.Stage.PUBLISH, success = false)
+                Diagnostics.record(
+                    appContext,
+                    DiagnosticEvent.SYNC_PUBLISH_FAILED,
+                    buildMap {
+                        put("type", type.ordinal.toLong())
+                        if (chunks.size > 1) put("chunks", chunks.size.toLong())
+                        put("kind", failure.kind.ordinal.toLong())
+                        failure.httpStatus?.let { put("httpStatus", it.toLong()) }
+                    },
+                )
+                if (failure.httpStatus == 429) {
+                    config.recordRateLimit(failure.retryAfterSeconds, now())
+                }
+                val queued = if (isRetryable(failure)) {
+                    val backoffMs = backoffDelayMs(1, failure.retryAfterSeconds)
+                    val limitedNext = config.rateLimitedUntil(now())?.toEpochMilli()
+                    val nextAt = maxOf(now().toEpochMilli() + backoffMs, limitedNext ?: 0L)
+                    enqueueOutboxIfEligible(
+                        id = id,
+                        type = type,
+                        chunks = chunks,
+                        createdAtMs = createdAt.toEpochMilli(),
+                        nextAttemptMs = nextAt,
+                        attempts = 1,
+                    )
                 } else {
-                    DiagnosticEvent.SYNC_PUBLISH_FAILED
-                },
-                buildMap {
-                    put("type", type.ordinal.toLong())
-                    if (chunks.size > 1) put("chunks", chunks.size.toLong())
-                    if (sent is TransportResult.Failed) {
-                        put("kind", sent.kind.ordinal.toLong())
-                        sent.httpStatus?.let { put("httpStatus", it.toLong()) }
-                    }
-                },
-            )
+                    false
+                }
+                if (queued) {
+                    val delay = (outbox.allEntries(now().toEpochMilli()).firstOrNull { it.id == id }?.nextAttemptEpochMs
+                        ?: (now().toEpochMilli() + 5_000L)) - now().toEpochMilli()
+                    scheduleRetry(delay.coerceAtLeast(1_000L)) { flushDueOutbox() }
+                    onSent(PublishOutcome.QUEUED)
+                } else {
+                    onSent(PublishOutcome.FAILED)
+                }
+            }
         }
+    }
+
+    /** Re-publishes due outbox entries on the sync executor, preserving ciphertext and message id. */
+    fun flushDueOutbox() {
+        SyncKeying.execute {
+            val currentNow = now()
+            val limitedUntil = config.rateLimitedUntil(currentNow)
+            if (limitedUntil != null) {
+                val delay = (limitedUntil.toEpochMilli() - currentNow.toEpochMilli()).coerceAtLeast(1_000L)
+                scheduleRetry(delay) { flushDueOutbox() }
+                return@execute
+            }
+            val settings = config.load()
+            if (!settings.isUsable) return@execute
+            val transport = Transports.of(settings)
+            val due = outbox.dueEntries(currentNow.toEpochMilli())
+
+            for (entry in due) {
+                var allOk = true
+                var failure: TransportResult.Failed? = null
+                for (chunk in entry.chunks) {
+                    val r = transport.publish(chunk)
+                    if (r is TransportResult.Failed) {
+                        allOk = false
+                        failure = r
+                        break
+                    }
+                }
+                if (allOk) {
+                    outbox.remove(entry.id)
+                    config.clearRateLimit()
+                    health.record(SyncHealthCheck.Stage.PUBLISH, success = true)
+                    Diagnostics.record(
+                        appContext,
+                        DiagnosticEvent.SYNC_PUBLISHED,
+                        buildMap {
+                            put("type", entry.type.ordinal.toLong())
+                            if (entry.chunks.size > 1) put("chunks", entry.chunks.size.toLong())
+                        },
+                    )
+                } else {
+                    val f = failure ?: TransportResult.Failed("publish failed")
+                    if (f.httpStatus == 429) config.recordRateLimit(f.retryAfterSeconds, now())
+                    health.record(SyncHealthCheck.Stage.PUBLISH, success = false)
+                    Diagnostics.record(
+                        appContext,
+                        DiagnosticEvent.SYNC_PUBLISH_FAILED,
+                        buildMap {
+                            put("type", entry.type.ordinal.toLong())
+                            if (entry.chunks.size > 1) put("chunks", entry.chunks.size.toLong())
+                            put("kind", f.kind.ordinal.toLong())
+                            f.httpStatus?.let { put("httpStatus", it.toLong()) }
+                        },
+                    )
+                    val nextAttemptNum = entry.attempts + 1
+                    val delayMs = backoffDelayMs(nextAttemptNum, f.retryAfterSeconds)
+                    val nowMs = now().toEpochMilli()
+                    outbox.reschedule(entry.id, nowMs + delayMs, nextAttemptNum, nowMs)
+                    scheduleRetry(delayMs.coerceAtLeast(1_000L)) { flushDueOutbox() }
+                    // Stop this pass on failure (especially 429) instead of hammering.
+                    break
+                }
+            }
+        }
+    }
+
+    private fun enqueueOutboxIfEligible(
+        id: String,
+        type: SyncMessageType,
+        chunks: List<String>,
+        createdAtMs: Long,
+        nextAttemptMs: Long,
+        attempts: Int,
+    ): Boolean {
+        val ttl = OneShotOutbox.ttlMillisFor(type) ?: return false
+        return outbox.put(
+            OneShotOutbox.OutboxEntry(
+                id = id,
+                type = type,
+                chunks = chunks,
+                createdAtEpochMs = createdAtMs,
+                expiresAtEpochMs = createdAtMs + ttl,
+                nextAttemptEpochMs = nextAttemptMs,
+                attempts = attempts,
+            ),
+            nowMs = now().toEpochMilli(),
+        )
+    }
+
+    private fun isRetryable(failure: TransportResult.Failed): Boolean {
+        val status = failure.httpStatus ?: return true // timeout / connection failure
+        return status == 429 || status in 500..599
+    }
+
+    private fun backoffDelayMs(attempt: Int, retryAfterSeconds: Long?): Long {
+        retryAfterSeconds?.takeIf { it > 0L }?.let { return it.coerceIn(1L, 3600L) * 1000L }
+        val shift = (attempt - 1).coerceIn(0, 6)
+        return (5_000L shl shift).coerceAtMost(120_000L)
     }
 
     private companion object {
         const val TAG = "DementorSync"
+        val RETRY_SCHEDULER = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "SyncOutboxRetry").apply { isDaemon = true }
+        }
     }
 }

@@ -155,6 +155,12 @@ class SyncReceiver(
                 return@execute
             }
 
+            val limitedUntil = config.rateLimitedUntil()
+            if (limitedUntil != null) {
+                onFinished(RESULT_RATE_LIMITED)
+                return@execute
+            }
+
             val client = Transports.of(settings)
             val topic = settings.topic
 
@@ -185,6 +191,9 @@ class SyncReceiver(
                 val cursorBeforePage = nextCursor()
                 when (val result = client.pollBatch(cursorBeforePage)) {
                     is TransportResult.Failed -> {
+                        if (result.httpStatus == 429) {
+                            config.recordRateLimit(result.retryAfterSeconds)
+                        }
                         health.record(SyncHealthCheck.Stage.POLL, success = false)
                         // The message is a transport error, never message content.
                         Diagnostics.record(
@@ -221,7 +230,9 @@ class SyncReceiver(
             }
 
             health.record(SyncHealthCheck.Stage.POLL, success = true)
+            config.clearRateLimit()
             replica.keepReplicaCurrent()
+            publisher.flushOutbox()
             Diagnostics.record(
                 appContext,
                 DiagnosticEvent.SYNC_POLLED,
@@ -415,6 +426,7 @@ class SyncReceiver(
 
         /** Returned when a gated poll was skipped because the last one is fresh. */
         const val RESULT_SKIPPED_FRESH = "skipped: recently polled"
+        const val RESULT_RATE_LIMITED = "rate limited"
 
         private const val TAG = "DementorSync"
     }

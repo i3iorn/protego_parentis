@@ -1627,4 +1627,6 @@ On a phone that is not yet managed, open Settings 2192 Apps 2192 [this app] 2192
     <string name="family_disbanded_leave_action">Lämna familjen</string>
     <string name="family_disbanded_leave_body">Koppla bort den här telefonen från familjen nu? Regler på telefonen gäller tills de ändras med PIN-koden.</string>
     <string name="family_disbanded_dismiss_action">Stäng</string>
+    <string name="sync_command_queued">Köad — skickas när telefonen får anslutning</string>
+    <string name="sync_command_not_sent">Skickades inte — kontrollera anslutningen och försök igen</string>
 </resources>

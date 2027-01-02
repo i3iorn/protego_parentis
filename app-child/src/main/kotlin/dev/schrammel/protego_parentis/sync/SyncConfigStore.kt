@@ -182,6 +182,8 @@ class SyncConfigStore(
                 remove(KEY_LAST_POLL_SERVER_TIME)
                 remove(KEY_LAST_POLL_MSG_ID)
                 remove(KEY_LAST_POLL_TOPIC)
+                remove(KEY_RATE_LIMITED_UNTIL)
+                remove(KEY_RATE_LIMIT_STRIKES)
             }
         }
         if (stagedSealed != null) cachedPassphrase = stagedSealed to passphrase
@@ -475,6 +477,36 @@ class SyncConfigStore(
         prefs.edit { putLong(KEY_LAST_POLL, at.toEpochMilli()) }
     }
 
+    /** Active 429 rate-limit deadline if still in the future relative to [now]. */
+    fun rateLimitedUntil(now: Instant = Instant.now()): Instant? {
+        val ms = prefs.getLong(KEY_RATE_LIMITED_UNTIL, 0L)
+        return if (ms > now.toEpochMilli()) Instant.ofEpochMilli(ms) else null
+    }
+
+    /**
+     * Records a 429/rate-limit refusal and returns the deadline until which
+     * transport work must pause. Honours server Retry-After when given; otherwise
+     * backs off exponentially 5s, 10s, 20s ... capped at 300s across repeated 429s.
+     */
+    fun recordRateLimit(retryAfterSeconds: Long?, now: Instant = Instant.now()): Instant {
+        val strikes = prefs.getInt(KEY_RATE_LIMIT_STRIKES, 0) + 1
+        val fallbackSeconds = (5L shl (strikes - 1).coerceIn(0, 6)).coerceAtMost(300L)
+        val delaySeconds = retryAfterSeconds?.takeIf { it > 0L }?.coerceIn(1L, 3600L) ?: fallbackSeconds
+        val until = now.plusSeconds(delaySeconds)
+        prefs.edit(commit = true) {
+            putLong(KEY_RATE_LIMITED_UNTIL, until.toEpochMilli())
+            putInt(KEY_RATE_LIMIT_STRIKES, strikes)
+        }
+        return until
+    }
+
+    fun clearRateLimit() {
+        prefs.edit(commit = true) {
+            remove(KEY_RATE_LIMITED_UNTIL)
+            remove(KEY_RATE_LIMIT_STRIKES)
+        }
+    }
+
     /** Server-anchored poll cursor for [topic], empty if last cursor was for another topic. */
     fun serverPollCursor(topic: String): PollCursor {
         if (prefs.getString(KEY_LAST_POLL_TOPIC, null) != topic) return PollCursor()
@@ -624,6 +656,8 @@ class SyncConfigStore(
         const val KEY_LAST_POLL_SERVER_TIME = "last_poll_server_time"
         const val KEY_LAST_POLL_MSG_ID = "last_poll_msg_id"
         const val KEY_LAST_POLL_TOPIC = "last_poll_topic"
+        const val KEY_RATE_LIMITED_UNTIL = "rate_limited_until"
+        const val KEY_RATE_LIMIT_STRIKES = "rate_limit_strikes"
         const val KEY_LAST_HEARTBEAT = "last_heartbeat"
         const val KEY_LAST_ANNOUNCE = "last_announce"
         const val KEY_LAST_DIGEST = "last_digest"

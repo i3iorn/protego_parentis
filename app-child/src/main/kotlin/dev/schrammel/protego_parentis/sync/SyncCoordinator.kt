@@ -96,7 +96,11 @@ class SyncCoordinator(context: Context, signer: Signer = KeystoreSigner()) {
         publisher.publishDecision(id, state, note)
 
     /** Sends bonus time to one child's phone (unaddressed when [recipient] is null). */
-    fun publishBonus(minutes: Int, recipient: DeviceId? = null) = publisher.publishBonus(minutes, recipient)
+    fun publishBonus(
+        minutes: Int,
+        recipient: DeviceId? = null,
+        onSent: (PublishOutcome) -> Unit = {},
+    ) = publisher.publishBonus(minutes, recipient, onSent)
 
     /** Says the child device is still alive and still working (TR-2). */
     fun publishHeartbeat(heartbeat: Heartbeat, force: Boolean = false) =
@@ -117,10 +121,10 @@ class SyncCoordinator(context: Context, signer: Signer = KeystoreSigner()) {
     ) = publisher.publishDailySummary(usedMinutes, allowedMinutes, bonusMinutes, remainingMinutes, level, topApps)
 
     /** Asks the child's phone to lock its screen now. */
-    fun publishLockNow() = publisher.publishLockNow()
+    fun publishLockNow(onSent: (PublishOutcome) -> Unit = {}) = publisher.publishLockNow(onSent)
 
     /** Asks where the phone is (LOC-2). */
-    fun publishLocateRequest() = publisher.publishLocateRequest()
+    fun publishLocateRequest(onSent: (PublishOutcome) -> Unit = {}) = publisher.publishLocateRequest(onSent)
 
     /** One position, in answer to one request. Never sent unasked, except in an SOS. */
     fun publishLocation(position: Position, forEmergency: Boolean) =

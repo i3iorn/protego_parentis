@@ -23,6 +23,8 @@ sealed interface TransportResult<out T> {
         val message: String,
         val kind: TransportFailureKind = TransportFailureKind.OTHER,
         val httpStatus: Int? = null,
+        val retryAfterSeconds: Long? = null,
+        val ntfyErrorCode: Int? = null,
     ) : TransportResult<Nothing>
 }
 

@@ -24,10 +24,18 @@ object SyncGraph {
     @Volatile
     private var coordinator: SyncCoordinator? = null
 
+    @Volatile
+    private var testOverride: SyncCoordinator? = null
+
     fun get(context: Context): SyncCoordinator =
-        coordinator ?: synchronized(this) {
+        testOverride ?: coordinator ?: synchronized(this) {
             coordinator ?: SyncCoordinator(context).also { coordinator = it }
         }
+
+    /** Test-only: supplies a coordinator (e.g. with a JVM test Signer) ahead of the singleton. */
+    fun useCoordinatorForTests(value: SyncCoordinator?) = synchronized(this) {
+        testOverride = value
+    }
 
     /**
      * Drops the shared instance. Test-only: Robolectric builds a fresh
@@ -35,5 +43,8 @@ object SyncGraph {
      * cached across tests would silently serve one test's storage to the
      * next. Called from the test application's onCreate.
      */
-    fun resetForTest() = synchronized(this) { coordinator = null }
+    fun resetForTest() = synchronized(this) {
+        coordinator = null
+        testOverride = null
+    }
 }
