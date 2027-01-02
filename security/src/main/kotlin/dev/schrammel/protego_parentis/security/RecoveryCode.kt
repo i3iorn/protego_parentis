@@ -71,29 +71,44 @@ class RecoveryCode(context: Context) {
         return display(code)
     }
 
+    /**
+     * Verifies a recovery code, accepting and transparently upgrading codes
+     * hashed at the pre-`5c07ed5` 500_000 rounds to the current [ITERATIONS].
+     *
+     * Upgrading re-hashes the *entered* code rather than rotating to a new
+     * random code, so the code the parent wrote down stays valid. Malformed
+     * input returns false instead of throwing into the UI background runner.
+     */
     fun verify(code: String): Boolean {
+        val normalised = normalize(code) ?: return false
         val salt = stored.salt() ?: return false
         val expected = stored.hash() ?: return false
         // Constant-time by construction — never short-circuits on the first
         // differing byte, the same guarantee the PIN's comparison carries.
-        return MessageDigest.isEqual(of(code, salt), expected)
+        if (MessageDigest.isEqual(ofNormalised(normalised, salt, ITERATIONS), expected)) return true
+        if (!MessageDigest.isEqual(ofNormalised(normalised, salt, LEGACY_ITERATIONS), expected)) return false
+
+        val upgradedSalt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
+        prefs.edit(commit = true) {
+            stored.stageWrite(this, upgradedSalt, ofNormalised(normalised, upgradedSalt, ITERATIONS))
+        }
+        return true
     }
 
     /** Salt and PBKDF2 hash for an already-validated, normalised code. */
     private fun material(code: String): Pair<ByteArray, ByteArray> {
         val canonical = normalize(code) ?: error("recovery code is malformed")
         val salt = ByteArray(SALT_BYTES).also(SecureRandom()::nextBytes)
-        return salt to of(canonical, salt)
+        return salt to ofNormalised(canonical, salt, ITERATIONS)
     }
 
-    private fun of(code: String, salt: ByteArray): ByteArray {
+    private fun ofNormalised(normalised: String, salt: ByteArray, iterations: Int): ByteArray {
         // Normalised before hashing: grouping dashes and case differences are
-        // reading artifacts, not secrets. Lowercase, then the separators drop.
-        val normalised = normalize(code) ?: error("recovery code is malformed")
+        // reading artifacts, not secrets.
         val spec = PBEKeySpec(
             normalised.toCharArray(),
             salt,
-            ITERATIONS,
+            iterations,
             KEY_BITS,
         )
         return SecretKeyFactory.getInstance(ALGORITHM).generateSecret(spec).encoded
@@ -101,6 +116,9 @@ class RecoveryCode(context: Context) {
 
     companion object {
         const val ITERATIONS = 1_200_000
+
+        /** PBKDF2 cost for recovery codes generated before `5c07ed5` raised it. */
+        const val LEGACY_ITERATIONS = 500_000
         private const val FILE_NAME = CREDENTIALS_PREFS_FILE
         private const val KEY_SALT = "recovery_salt"
         private const val KEY_HASH = "recovery_hash"

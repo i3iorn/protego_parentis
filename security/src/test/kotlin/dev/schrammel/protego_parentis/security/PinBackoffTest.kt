@@ -35,8 +35,10 @@ class PinBackoffTest {
 
     @Test
     fun `the wait is capped so a forgetful parent is not locked out all evening`() {
-        assertEquals(15.minutes, PinBackoff.lockoutAfter(20))
-        assertEquals(15.minutes, PinBackoff.lockoutAfter(100))
+        assertEquals(10.minutes, PinBackoff.lockoutAfter(20))
+        assertEquals(10.minutes, PinBackoff.lockoutAfter(100))
+        assertEquals(8.minutes, PinBackoff.lockoutAfter(8))
+        assertEquals(10.minutes, PinBackoff.lockoutAfter(9))
     }
 
     @Test
@@ -46,7 +48,7 @@ class PinBackoffTest {
         listOf(60, 64, 65, 100, 1_000, Int.MAX_VALUE).forEach { failures ->
             assertEquals(
                 "lockout collapsed at $failures failures",
-                15.minutes,
+                10.minutes,
                 PinBackoff.lockoutAfter(failures),
             )
         }
