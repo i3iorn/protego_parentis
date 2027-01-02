@@ -134,6 +134,11 @@ internal class TelemetryInboundHandler(
         return true
     }
 
+    fun forgetNewApp(packageName: String): Boolean {
+        newApps.forget(packageName)
+        return true
+    }
+
     /**
      * A summary from a phone still on the older protocol.
      *

@@ -29,11 +29,11 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_LONGITUDE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_MINUTES
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PACKAGE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PLACE
-import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RADIUS
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RECIPIENT_DEVICE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET
+import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 import dev.schrammel.protego_parentis.usage.InstalledApps
 import java.time.Instant
@@ -169,6 +169,14 @@ internal class ChildCommandHandler(
     fun applyAppDecision(message: SyncMessage): Boolean {
         val packageName = message.field(FIELD_PACKAGE) ?: return false
         val blocked = message.field(FIELD_BLOCKED)?.toBoolean() ?: return false
+        val recipient = message.field(FIELD_RECIPIENT_DEVICE)
+        // Addressed to one phone in a topic every managed phone hears. A
+        // decision meant for a sibling is not refused as an error and not
+        // applied as a windfall — it simply is not this phone's message.
+        // No recipient field is the legacy form from older builds, which
+        // every phone applied; keeping that behaviour is what lets a new
+        // parent phone still answer for a phone that has not updated.
+        if (recipient != null && recipient != LocalDeviceId.current()) return false
 
         val label = InstalledApps(appContext).labelFor(PackageName(packageName))
         AppRegistry.childStores.policy.setBlocked(packageName, blocked)

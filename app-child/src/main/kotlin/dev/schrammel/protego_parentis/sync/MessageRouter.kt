@@ -11,6 +11,7 @@ import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 import dev.schrammel.protego_parentis.sync.core.SyncMessageType
 import dev.schrammel.protego_parentis.sync.core.SyncRole
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PACKAGE
 
 /**
  * Routes an admitted message to the handler that acts on it.
@@ -170,7 +171,9 @@ internal class MessageRouter(
         // Sent by a parent, including possibly this one. Nothing to do with it.
         // An announcement has already done its work in the roster by this point.
         SyncMessageType.BONUS_GRANTED to ::unhandled,
-        SyncMessageType.APP_DECIDED to ::unhandled,
+        SyncMessageType.APP_DECIDED to { m, _, _ ->
+            telemetry.forgetNewApp(m.field(FIELD_PACKAGE) ?: "")
+        },
         SyncMessageType.DEVICE_ANNOUNCE to ::unhandled,
         SyncMessageType.LOCK_NOW to ::unhandled,
         SyncMessageType.LOCATE_REQUEST to ::unhandled,

@@ -593,12 +593,13 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     )
 
     /** A parent's answer about a new app. */
-    fun publishAppDecision(packageName: String, blocked: Boolean) = publish(
+    fun publishAppDecision(packageName: String, blocked: Boolean, recipient: DeviceId? = null) = publish(
         type = SyncMessageType.APP_DECIDED,
-        fields = mapOf(
-            FIELD_PACKAGE to packageName,
-            FIELD_BLOCKED to blocked.toString(),
-        ),
+        fields = buildMap {
+            put(FIELD_PACKAGE, packageName)
+            put(FIELD_BLOCKED, blocked.toString())
+            recipient?.let { put(SyncWireFields.FIELD_RECIPIENT_DEVICE, it.value) }
+        },
     )
 
     /**

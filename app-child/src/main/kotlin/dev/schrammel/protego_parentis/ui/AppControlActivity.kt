@@ -25,6 +25,7 @@ import dev.schrammel.protego_parentis.model.RuleTarget
 import dev.schrammel.protego_parentis.rules.AppReviewStore
 import dev.schrammel.protego_parentis.rules.PolicySnapshot
 import dev.schrammel.protego_parentis.sync.SyncGraph
+import dev.schrammel.protego_parentis.security.LocalDeviceId
 import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.ui.rules.RuleTargets
 import dev.schrammel.protego_parentis.ui.rules.appCatalog
@@ -409,7 +410,8 @@ class AppControlActivity : RuleScopedActivity() {
             )
             // Tell the parent phones, so the same app does not sit in their list
             // waiting for an answer that has already been given here.
-            SyncGraph.get(this).publishAppDecision(app.pkg.value, blocked)
+            SyncGraph.get(this).publishAppDecision(app.pkg.value, blocked,
+                (LocalDeviceId.current() ?: "unknown").let { DeviceId(it) })
             render()
         } else {
             // Same acknowledgement ContextRuleEditActivity gives for the identical

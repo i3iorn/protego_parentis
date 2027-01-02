@@ -239,8 +239,8 @@ class SyncCoordinator(context: Context, signer: Signer = KeystoreSigner()) {
     fun publishDiagnosticsRequest() = publisher.publishDiagnosticsRequest()
 
     /** A parent's answer about a new app. */
-    fun publishAppDecision(packageName: String, blocked: Boolean) =
-        publisher.publishAppDecision(packageName, blocked)
+    fun publishAppDecision(packageName: String, blocked: Boolean, recipient: DeviceId? = null) =
+        publisher.publishAppDecision(packageName, blocked, recipient)
 
     /** Tries an address without moving to it, with [credentials] if given. */
     fun testReachable(

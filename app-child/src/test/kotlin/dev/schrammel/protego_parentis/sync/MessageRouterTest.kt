@@ -844,7 +844,7 @@ class MessageRouterTest {
             // Sent by a parent, including possibly this one — nothing to do
             // with it on the parent's own receiver.
             Case(SyncMessageType.BONUS_GRANTED, parentSenderId, SyncRole.PARENT, expectApplied = false),
-            Case(SyncMessageType.APP_DECIDED, parentSenderId, SyncRole.PARENT, expectApplied = false),
+            Case(SyncMessageType.APP_DECIDED, parentSenderId, SyncRole.PARENT, expectApplied = true),
             Case(SyncMessageType.DEVICE_ANNOUNCE, parentSenderId, SyncRole.PARENT, expectApplied = false),
             Case(SyncMessageType.LOCK_NOW, parentSenderId, SyncRole.PARENT, expectApplied = false),
             Case(SyncMessageType.LOCATE_REQUEST, parentSenderId, SyncRole.PARENT, expectApplied = false),

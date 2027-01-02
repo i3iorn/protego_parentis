@@ -23,6 +23,7 @@ import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_MINUTES
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_PACKAGE
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_POLICY_JSON
 import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_TARGET
+import dev.schrammel.protego_parentis.sync.SyncWireFields.FIELD_RECIPIENT_DEVICE
 import dev.schrammel.protego_parentis.sync.core.SyncMessage
 import dev.schrammel.protego_parentis.sync.core.SyncMessageType
 import java.time.Instant
@@ -87,9 +88,13 @@ class ChildCommandHandlerTest {
         ),
     )
 
-    private fun appDecisionMessage(blocked: Boolean) = command(
+    private fun appDecisionMessage(blocked: Boolean, recipient: String? = null) = command(
         SyncMessageType.APP_DECIDED,
-        mapOf(FIELD_PACKAGE to "com.example.new", FIELD_BLOCKED to blocked.toString()),
+        buildMap {
+            put(FIELD_PACKAGE, "com.example.new")
+            put(FIELD_BLOCKED, blocked.toString())
+            recipient?.let { put(FIELD_RECIPIENT_DEVICE, it) }
+        },
     )
 
     private fun policyUpdateMessage(json: String) = command(
@@ -161,6 +166,20 @@ class ChildCommandHandlerTest {
         }
         Audit.awaitIdle()
         assertTrue(Audit.entries(context).any { it.action == AuditAction.APP_BLOCK_CHANGED })
+    }
+
+    @Test
+    fun `an app decision addressed to another child is not applied`() {
+        val kicksBefore = enforcementStarts()
+
+        assertFalse(
+            handler().applyAppDecision(
+                appDecisionMessage(blocked = true, recipient = "other-child"),
+            ),
+        )
+        // Nothing changed on this phone: no block, no kick.
+        assertEquals(kicksBefore, enforcementStarts())
+        assertFalse("com.example.new" in LocalPolicyStore(context).blockedPackages)
     }
 
     @Test
