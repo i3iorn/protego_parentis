@@ -229,9 +229,10 @@ class RequestCoordinator(
         decidedAt: Instant?,
         note: String?,
         now: Instant = Instant.now(),
+        allowSupersede: Boolean = false,
     ): Boolean {
         val request = requests.findStored(id) ?: return false
-        if (!request.state.isOpen) return false
+        if (!allowSupersede && !request.state.isOpen) return false
 
         val decisionTime = decidedAt ?: now
         if (decisionTime.isAfter(request.expiresAt.plusSeconds(REQUEST_DECISION_SKEW_GRACE_SECONDS))) {
@@ -239,6 +240,10 @@ class RequestCoordinator(
         }
         val appliedAt = if (decisionTime.isAfter(now)) now else decisionTime
         val cleanNote = note?.trim()?.takeIf(String::isNotEmpty)
+
+        if (allowSupersede) {
+            return applyConvergedReplicaDecision(request, approved, appliedAt, cleanNote)
+        }
 
         if (approved) {
             val (result, grant) = RequestRules.approve(
@@ -312,6 +317,72 @@ class RequestCoordinator(
      * Both sides read the same list, which is the point: a denial the child cannot
      * find a record of is a denial they will remember differently from the parent.
      */
+    /**
+     * Reconciles local request + grants to replica's winning decision even when
+     * local state already settled a different answer earlier (#490). Grant is
+     * idempotent per request (deterministic id + GrantStore sourceRequestId
+     * replacement); denial revokes any grant from that request. Never echoes via
+     * `onDecided`.
+     */
+    private fun applyConvergedReplicaDecision(
+        request: Request,
+        approved: Boolean,
+        appliedAt: Instant,
+        cleanNote: String?,
+    ): Boolean {
+        if (approved) {
+            val expiresAt = endOfToday(appliedAt)
+            val target = request.copy(
+                state = RequestState.APPROVED,
+                decidedAt = appliedAt,
+                decidedBy = DECIDED_BY_PARENT,
+                decisionNote = cleanNote,
+            )
+            val existingForRequest = grants.active(appliedAt).filter { it.sourceRequestId == request.id }
+            val alreadyMatching = request.state == RequestState.APPROVED &&
+                existingForRequest.size == 1 &&
+                existingForRequest.first().expiresAt == expiresAt &&
+                existingForRequest.first().amount == request.amount &&
+                request.decidedAt == target.decidedAt &&
+                request.decisionNote == target.decisionNote
+            if (alreadyMatching) return false
+
+            grants.add(
+                dev.schrammel.protego_parentis.model.Grant(
+                    id = GrantId("request-grant-${request.id.value}"),
+                    target = request.target,
+                    amount = request.amount,
+                    grantedAt = appliedAt,
+                    expiresAt = expiresAt,
+                    grantedBy = DECIDED_BY_PARENT,
+                    sourceRequestId = request.id,
+                ),
+            )
+            requests.save(target)
+            record(AuditActor.PARENT, AuditAction.REQUEST_APPROVED, target)
+            notifier.notifyDecision(target)
+            return true
+        }
+
+        val removed = grants.removeForRequest(request.id)
+        val target = request.copy(
+            state = RequestState.DENIED,
+            decidedAt = appliedAt,
+            decidedBy = DECIDED_BY_PARENT,
+            decisionNote = cleanNote,
+            autoApprovedBy = null,
+        )
+        val changed = removed ||
+            request.state != RequestState.DENIED ||
+            request.decidedAt != target.decidedAt ||
+            request.decisionNote != target.decisionNote
+        if (!changed) return false
+        requests.save(target)
+        record(AuditActor.PARENT, AuditAction.REQUEST_DENIED, target)
+        notifier.notifyDecision(target)
+        return true
+    }
+
     private fun record(actor: AuditActor, action: AuditAction, request: Request) {
         Audit.record(
             context = appContext,

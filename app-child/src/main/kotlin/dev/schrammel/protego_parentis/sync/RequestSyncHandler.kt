@@ -139,13 +139,37 @@ internal class RequestSyncHandler(
      */
     fun applyAnsweredRequests() {
         var anyChanged = false
+        val tokens = AppliedRequestDecisions(appContext)
+        val stateStore = ReplicatedStateStore(appContext)
+        val stateRegisters = stateStore.entries
+
         RequestReplication(appContext).all().forEach { replicated ->
             val local = replicated.localId?.let(::RequestId) ?: return@forEach
-            val changed = when (replicated.state) {
-                RequestState.APPROVED -> requests.decideFromReplica(local, approved = true, decidedAt = replicated.decidedAt, note = replicated.note)
-                RequestState.DENIED -> requests.decideFromReplica(local, approved = false, decidedAt = replicated.decidedAt, note = replicated.note)
-                else -> false
+            val approved = when (replicated.state) {
+                RequestState.APPROVED -> true
+                RequestState.DENIED -> false
+                else -> return@forEach
             }
+
+            // Order replica decisions by the exact LWW winner stamp on `state` —
+            // the replica's converged decision, never whichever batch arrived
+            // first on this child (#490).
+            val reg = stateRegisters["requests/${replicated.id}/state"]
+            val token = DecisionToken(
+                lamport = reg?.lamport ?: 0L,
+                origin = reg?.origin ?: replicated.by,
+            )
+            val previous = tokens.token(local.value)
+            if (previous != null && token <= previous) return@forEach
+
+            val changed = requests.decideFromReplica(
+                id = local,
+                approved = approved,
+                decidedAt = replicated.decidedAt,
+                note = replicated.note,
+                allowSupersede = true,
+            )
+            tokens.record(local.value, token)
             if (changed) anyChanged = true
         }
         if (anyChanged) {
