@@ -235,10 +235,18 @@ class RosterReplication(context: Context) {
     private val state = ReplicatedStateStore(appContext)
     private val roster = RosterStore(appContext)
 
-    /** Records every device this phone trusts, so the rest of the family agrees. */
+    /**
+     * Records the parent vouches this phone holds into the shared roster section.
+     *
+     * Only PARENT entries other than this phone itself are published as live
+     * rows: the shared roster is the parent-vouch set (child approval is
+     * per-phone by design and never accepted from replica), and this phone is
+     * never in its own local RosterStore so another parent's live row for this
+     * phone must never be overwritten or tombstoned by this phone's push.
+     */
     fun push(): List<StateOp> {
         val origin = LocalDeviceId.current() ?: return emptyList()
-        val known = roster.devices
+        val known = roster.devices.filter { it.role == SyncRole.PARENT && it.id.value != origin }
 
         val values = buildMap<String, String?> {
             known.forEach { device ->
