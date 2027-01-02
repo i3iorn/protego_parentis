@@ -211,7 +211,13 @@ class NtfyTransport(
         var totalChars = 0
         var lastId: String? = null
         var lastTimeSeconds: Long? = null
-        while (messages.size < MAX_MESSAGES_PER_POLL) {
+        var localTruncated = false
+
+        // Peek one valid message beyond the cap so exactly 200 messages is not
+        // misreported as truncated, and when a 201st exists keep the cursor
+        // anchored on the 200th INCLUDED message (never the dropped peek) so the
+        // next page resumes exactly at that 201st rather than skipping over it.
+        while (true) {
             val line = when (val result = readBoundedLine(reader, MAX_LINE_CHARS)) {
                 LineResult.EndOfStream -> break
                 LineResult.TooLong -> continue
@@ -221,7 +227,10 @@ class NtfyTransport(
             val json = runCatching { JSONObject(line) }.getOrNull() ?: continue
             if (json.optString(FIELD_EVENT) != EVENT_MESSAGE) continue
             val message = json.optString(FIELD_MESSAGE).takeIf(String::isNotBlank) ?: continue
-            if (totalChars + message.length > MAX_POLL_CHARS) break
+            if (messages.size >= MAX_MESSAGES_PER_POLL || totalChars + message.length > MAX_POLL_CHARS) {
+                localTruncated = true
+                break
+            }
             totalChars += message.length
             messages += message
             val id = json.optString("id").takeIf(String::isNotBlank)
@@ -236,7 +245,7 @@ class NtfyTransport(
             lastMessageId = lastId,
             lastMessageTimeSeconds = lastTimeSeconds,
             serverTimeSeconds = serverTimeSeconds,
-            truncated = serverTruncated || messages.size >= MAX_MESSAGES_PER_POLL,
+            truncated = localTruncated || serverTruncated,
         )
     }
 

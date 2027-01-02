@@ -157,54 +157,83 @@ class SyncReceiver(
 
             val client = Transports.of(settings)
             val topic = settings.topic
-            val serverCursor = config.serverPollCursor(topic)
-            val cursor = if (serverCursor.afterMessageId != null || serverCursor.sinceTimeSeconds != null) {
-                PollCursor(
-                    sinceTimeSeconds = serverCursor.sinceTimeSeconds?.let {
-                        (it - POLL_OVERLAP_SECONDS).coerceAtLeast(0L)
-                    },
-                    afterMessageId = serverCursor.afterMessageId,
-                )
-            } else {
-                PollCursor(sinceTimeSeconds = pollSince(config.lastPolledAt(), Instant.now()).epochSecond)
-            }
 
-            when (val result = client.pollBatch(cursor)) {
-                is TransportResult.Failed -> {
-                    health.record(SyncHealthCheck.Stage.POLL, success = false)
-                    // The message is a transport error, never message content.
-                    Diagnostics.record(
-                        appContext,
-                        DiagnosticEvent.SYNC_POLL_FAILED,
-                        buildMap {
-                            put("kind", result.kind.ordinal.toLong())
-                            result.httpStatus?.let { put("httpStatus", it.toLong()) }
+            fun nextCursor(): PollCursor {
+                val serverCursor = config.serverPollCursor(topic)
+                return if (serverCursor.afterMessageId != null || serverCursor.sinceTimeSeconds != null) {
+                    PollCursor(
+                        sinceTimeSeconds = serverCursor.sinceTimeSeconds?.let {
+                            (it - POLL_OVERLAP_SECONDS).coerceAtLeast(0L)
                         },
+                        afterMessageId = serverCursor.afterMessageId,
                     )
-                    onFinished(result.message)
-                }
-
-                is TransportResult.Ok -> {
-                    health.record(SyncHealthCheck.Stage.POLL, success = true)
-                    val batch = result.value
-                    val applied = batch.envelopes.count { envelope -> apply(key, envelope) }
-                    config.recordPollCursor(
-                        topic = topic,
-                        serverTimeSeconds = batch.lastMessageTimeSeconds ?: batch.serverTimeSeconds,
-                        messageId = batch.lastMessageId,
-                    )
-                    replica.keepReplicaCurrent()
-                    Diagnostics.record(
-                        appContext,
-                        DiagnosticEvent.SYNC_POLLED,
-                        mapOf(
-                            "received" to batch.envelopes.size.toLong(),
-                            "applied" to applied.toLong(),
-                        ),
-                    )
-                    onFinished("$applied applied")
+                } else {
+                    PollCursor(sinceTimeSeconds = pollSince(config.lastPolledAt(), Instant.now()).epochSecond)
                 }
             }
+
+            // Paginate while truncated (#496): the relay (or our per-page budget)
+            // only gives 200 messages at a time. Advance the durable cursor after
+            // EACH page to that page's last included message marker, never past
+            // what was actually read, so fragments spanning page boundaries and
+            // tail messages beyond position 200 are applied, not skipped.
+            var pages = 0
+            var totalReceived = 0
+            var totalApplied = 0
+            var lastPageTruncated = false
+            while (pages < MAX_POLL_PAGES_PER_RUN) {
+                val cursorBeforePage = nextCursor()
+                when (val result = client.pollBatch(cursorBeforePage)) {
+                    is TransportResult.Failed -> {
+                        health.record(SyncHealthCheck.Stage.POLL, success = false)
+                        // The message is a transport error, never message content.
+                        Diagnostics.record(
+                            appContext,
+                            DiagnosticEvent.SYNC_POLL_FAILED,
+                            buildMap {
+                                put("kind", result.kind.ordinal.toLong())
+                                result.httpStatus?.let { put("httpStatus", it.toLong()) }
+                            },
+                        )
+                        // Any pages already fetched durably advanced the cursor.
+                        onFinished(result.message)
+                        return@execute
+                    }
+
+                    is TransportResult.Ok -> {
+                        val batch = result.value
+                        pages++
+                        totalReceived += batch.envelopes.size
+                        totalApplied += batch.envelopes.count { envelope -> apply(key, envelope) }
+                        config.recordPollCursor(
+                            topic = topic,
+                            serverTimeSeconds = batch.lastMessageTimeSeconds ?: batch.serverTimeSeconds,
+                            messageId = batch.lastMessageId,
+                        )
+                        lastPageTruncated = batch.truncated
+                        if (!batch.truncated || batch.envelopes.isEmpty()) break
+                        val cursorAfterPage = nextCursor()
+                        val noProgress = cursorAfterPage.afterMessageId == cursorBeforePage.afterMessageId &&
+                            cursorAfterPage.sinceTimeSeconds == cursorBeforePage.sinceTimeSeconds
+                        if (noProgress) break
+                    }
+                }
+            }
+
+            health.record(SyncHealthCheck.Stage.POLL, success = true)
+            replica.keepReplicaCurrent()
+            Diagnostics.record(
+                appContext,
+                DiagnosticEvent.SYNC_POLLED,
+                mapOf(
+                    "received" to totalReceived.toLong(),
+                    "applied" to totalApplied.toLong(),
+                ),
+            )
+            if (lastPageTruncated) {
+                ParentPollWorker.pollSoon(appContext)
+            }
+            onFinished("$totalApplied applied")
         }
     }
 
@@ -420,3 +449,6 @@ internal fun pollSince(lastPolledAt: Instant, now: Instant): Instant {
 
 /** First-ever poll lookback window (one hour of relay cache). */
 internal const val DEFAULT_POLL_LOOKBACK_SECONDS = 3600L
+
+/** Max pages fetched in one poll run before draining remaining backlog via a follow-up poll. */
+internal const val MAX_POLL_PAGES_PER_RUN = 5
