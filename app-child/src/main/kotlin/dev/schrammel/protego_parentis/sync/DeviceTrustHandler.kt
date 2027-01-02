@@ -131,26 +131,28 @@ internal class DeviceTrustHandler(
      * Ends the family, for every phone the founding parent's revoke would have
      * reached anyway.
      *
-     * A parent's phone leaves outright, the same as tapping "leave" itself. The
-     * child's phone only hears about it: wiping a child's family membership by
-     * remote message is exactly the thing [Enrolment.shouldAcceptRevoke] exists
-     * to rule out, so ending it for real stays a local, PIN-gated action on that
-     * phone even though the news travels immediately.
+     * A parent's phone leaves outright (publisher.leave also stops SSE and
+     * polling). The child's phone hears and records a persistent disband state
+     * (shown as a durable banner on Home and Devices) but keeps its membership
+     * and local policy: wiping a child's family membership by remote message is
+     * exactly the thing [Enrolment.shouldAcceptRevoke] exists to rule out, so
+     * ending it for real stays a local, PIN-gated action on that phone.
      */
     fun applyDisband(message: SyncMessage): Boolean {
-        Audit.record(
-            context = appContext,
-            actor = AuditActor.PARENT,
-            action = AuditAction.FAMILY_DISBANDED,
-        )
+        val disbandStore = FamilyDisbandStore(appContext)
+        disbandStore.record(message.sentAt.toEpochMilli())
+        if (disbandStore.markNotifiedIfFirst()) {
+            Audit.record(
+                context = appContext,
+                actor = AuditActor.PARENT,
+                action = AuditAction.FAMILY_DISBANDED,
+            )
+            notifier.notifyFamilyDisbanded()
+        }
         return when (roles.roleOrChild) {
-            DeviceRole.CHILD -> {
-                notifier.notifyFamilyDisbanded()
-                true
-            }
+            DeviceRole.CHILD -> true
 
             DeviceRole.PARENT -> {
-                notifier.notifyFamilyDisbanded()
                 publisher.leave()
                 true
             }

@@ -290,7 +290,7 @@ class RosterReplication(context: Context) {
         val root = "${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}"
 
         state.idsUnder(ReplicationRules.ROSTER)
-            .filterNot { it == self || it in held || it in revokedParents || it in refused }
+            .filterNot { it == self || it == FAMILY_META_ID || it in held || it in revokedParents || it in refused }
             .forEach { id ->
                 val fields = state.children("${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}$id")
                 val vouch = Vouch(
@@ -331,7 +331,7 @@ class RosterReplication(context: Context) {
             }
             .toSet()
         tombstonedIds
-            .filterNot { it == self || it in liveIds }
+            .filterNot { it == self || it == FAMILY_META_ID || it in liveIds }
             .forEach { id ->
                 // Remember the tombstoned id in the revocation ledger even if we
                 // did not hold it locally, so a later higher-Lamport live write
@@ -348,5 +348,15 @@ class RosterReplication(context: Context) {
                 )
                 RequestNotifier(appContext).notifyDeviceRemoved(target.name)
             }
+    }
+
+    /** Timestamp (epoch ms) of a parent-published replicated disband record, if any. */
+    fun replicatedDisbandAtMillis(): Long? = state.value(DISBAND_PATH)?.toLongOrNull()
+
+    companion object {
+        /** Reserved non-device id under `roster/` for family-level metadata. */
+        internal const val FAMILY_META_ID = "_family"
+        private const val DISBAND_PATH =
+            "${ReplicationRules.ROSTER}${ReplicationRules.SEPARATOR}$FAMILY_META_ID${ReplicationRules.SEPARATOR}disbanded"
     }
 }

@@ -99,12 +99,20 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
     /** Joins the family described by [token]. */
     fun join(token: FamilyToken, passphrase: String): Boolean {
         if (!config.join(token, passphrase)) return false
+        FamilyDisbandStore(appContext).clear()
         config.announceSoon()
         return true
     }
 
-    /** Leaves, keeping nothing behind that could reconnect or decrypt on its own. */
+    /**
+     * Leaves, keeping nothing behind that could reconnect or decrypt on its own.
+     * Also stops the realtime service and cancels parent polling here — not only
+     * in [SyncCoordinator.leave] — so callers reaching leave() directly from
+     * revoke-self or disband never leave SSE or workers running after leaving.
+     */
     fun leave() {
+        RealtimeSyncService.stop(appContext)
+        ParentPollWorker.cancel(appContext)
         config.save(
             enabled = false,
             transport = TransportKind.NTFY,
@@ -468,7 +476,27 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
      * phone — the sender does not hear its own broadcast back, so acting on it
      * here is the only way the initiating phone actually leaves too.
      */
-    fun publishDisband() = publish(SyncMessageType.FAMILY_DISBANDED, emptyMap())
+    fun publishDisband() {
+        val nowMillis = System.currentTimeMillis()
+        FamilyDisbandStore(appContext).record(nowMillis)
+        // Also write a durable parent-authored disband marker in the ROSTER
+        // replica section so a phone offline past ReplayGuard's 30m window (or
+        // relay cache retention) still learns on catch-up / digest repair.
+        if (roles.roleOrChild == DeviceRole.PARENT) {
+            dev.schrammel.protego_parentis.security.LocalDeviceId.current()?.let { origin ->
+                state.write(
+                    "roster/_family/disbanded",
+                    nowMillis.toString(),
+                    origin,
+                    SyncRole.PARENT,
+                )
+                // Flushes synchronously on the caller thread into MessageTransmitter's
+                // queued closure (capturing settings and batch) before leave() wipes local state.
+                publishPendingOps()
+            }
+        }
+        publish(SyncMessageType.FAMILY_DISBANDED, emptyMap())
+    }
 
     // ---------- replicated state ----------
 

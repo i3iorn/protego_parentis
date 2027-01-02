@@ -110,6 +110,9 @@ class FamilyDevicesActivity : ParentGatedActivity() {
         if (!canEdit) {
             column.addView(readOnlyBanner { requestUnlock { onGatedContentVisible() } })
         }
+        if (dev.schrammel.protego_parentis.sync.FamilyDisbandStore(this).disbandedAtMillis != null) {
+            column.addView(disbandedCard())
+        }
 
         column.addView(sectionHeader(getString(R.string.devices_this_phone)))
         column.addView(thisPhone())
@@ -176,6 +179,52 @@ class FamilyDevicesActivity : ParentGatedActivity() {
         // things you reach because of the family you are looking at. They have
         // their own row on the dashboard now (#78) — this was the only way in,
         // and a setting nobody can find is not protected by being tidy.
+    }
+
+    private fun disbandedCard(): LinearLayout = card {
+        addView(
+            TextView(this@FamilyDevicesActivity).apply {
+                setText(R.string.family_disbanded_banner_title)
+                styleAs(R.style.TextAppearance_Dementor_Subtitle)
+            },
+        )
+        addView(captionText(getString(R.string.family_disbanded_banner_detail)))
+        val leave = {
+            confirmDialog(
+                R.string.family_disbanded_leave_action,
+                getString(R.string.family_disbanded_leave_body),
+                R.string.family_disbanded_leave_action,
+            ) {
+                sync.leave()
+                dev.schrammel.protego_parentis.sync.FamilyDisbandStore(this@FamilyDevicesActivity).clear()
+                render()
+            }
+        }
+        if (SyncConfigStore(this@FamilyDevicesActivity).load().topic.isNotBlank()) {
+            addView(
+                Button(this@FamilyDevicesActivity).apply {
+                    setText(R.string.family_disbanded_leave_action)
+                    layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                        topMargin = dimen(R.dimen.space_sm)
+                    }
+                    setOnClickListener {
+                        if (canEdit) leave() else requestUnlock { leave() }
+                    }
+                },
+            )
+        }
+        addView(
+            Button(this@FamilyDevicesActivity).apply {
+                setText(R.string.family_disbanded_dismiss_action)
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                    topMargin = dimen(R.dimen.space_xs)
+                }
+                setOnClickListener {
+                    dev.schrammel.protego_parentis.sync.FamilyDisbandStore(this@FamilyDevicesActivity).clear()
+                    render()
+                }
+            },
+        )
     }
 
     private fun thisPhone(): LinearLayout = card {

@@ -1622,4 +1622,9 @@ On a phone that is not yet managed, open Settings 2192 Apps 2192 [this app] 2192
     <string name="lock_status_opens_at">Öppnas igen kl %1$s</string>
     <string name="lock_status_countdown">%1$s — kl %2$s</string>
     <string name="lock_status_remaining">Tid kvar på enheten: %1$s</string>
+    <string name="family_disbanded_banner_title">Familjen avslutades</string>
+    <string name="family_disbanded_banner_detail">En förälder avslutade familjen. Begränsningar på den här telefonen gäller tills de ändras med PIN-koden.</string>
+    <string name="family_disbanded_leave_action">Lämna familjen</string>
+    <string name="family_disbanded_leave_body">Koppla bort den här telefonen från familjen nu? Regler på telefonen gäller tills de ändras med PIN-koden.</string>
+    <string name="family_disbanded_dismiss_action">Stäng</string>
 </resources>
