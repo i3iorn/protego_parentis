@@ -101,6 +101,11 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
         if (!config.join(token, passphrase)) return false
         FamilyDisbandStore(appContext).clear()
         OneShotOutbox(appContext).clearAll()
+        // Rejoin to the same topic: restore this device's archived Lamport high-water
+        // so local writes outrank its own pre-leave entries on that topic (SYNC-61
+        // defect A); a different topic has no archive entry and the clock starts
+        // at 0, preserving the forgetAll safety goal for new families.
+        state.restoreClockFromArchive(appContext, token.topic)
         config.announceSoon()
         return true
     }
@@ -115,6 +120,12 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
         RealtimeSyncService.stop(appContext)
         ParentPollWorker.cancel(appContext)
         OneShotOutbox(appContext).clearAll()
+        // Archive this device's Lamport high-water for its current (about-to-be-blank) topic
+        // before the config.save() call below wipes the topic field — SYNC-61 defect A.
+        val currentTopic = config.load().topic
+        if (!currentTopic.isBlank()) {
+            state.storeClockHighWater(appContext, currentTopic)
+        }
         config.save(
             enabled = false,
             transport = TransportKind.NTFY,
@@ -127,11 +138,8 @@ class SyncPublisher(context: Context, private val signer: Signer = KeystoreSigne
         // save() ignores a blank passphrase on purpose, so leaving has to say so
         // explicitly or the family's key stays on a phone that has left it.
         config.forgetPassphrase()
-        // Same for the relay sign-in. It is sealed, but it is not family data
-        // that is being protected from leaking to a stranger — it is the one
-        // piece of what the family handed over that could still be replayed at
-        // the old server after this phone has walked away.
         config.forgetCredentials()
+        config.forgetFamilyGeneration()
         // And everything the family told us. Clearing the connection alone left a
         // parent's phone holding the child's last position, their recent arrivals
         // and the sites they had reached — a dossier on a phone that had walked

@@ -289,6 +289,38 @@ class ReplicatedStateStore(context: Context) {
         prefs.edit { putString(KEY_PENDING, StateCodec.encodeOps(queue.takeLast(MAX_PENDING))) }
     }
 
+    /** Current Lamport clock value, for archiving before leave (SYNC-61 defect A). */
+    fun clockValue(): Long = synchronized(LOCK) { clock.value }
+
+    /** Restarts the process clock at [start] — used on rejoining a topic this device held before. */
+    fun seedClock(start: Long) = synchronized(LOCK) {
+        sharedClock = LamportClock(start)
+    }
+
+    /** Archives the current clock as this device's high-water for [topic]; survives forgetAll. */
+    fun storeClockHighWater(context: Context, topic: String) {
+        val archive = context.applicationContext
+            .getSharedPreferences(ARCHIVE_FILE_NAME, Context.MODE_PRIVATE)
+        archive.edit { putLong(topic, clockValue()) }
+    }
+
+    /** This device's archived high-water for [topic], or 0 when it never held that topic. */
+    fun readClockHighWater(context: Context, topic: String): Long =
+        context.applicationContext
+            .getSharedPreferences(ARCHIVE_FILE_NAME, Context.MODE_PRIVATE)
+            .getLong(topic, 0L)
+
+    /**
+     * On joining [topic], restarts the clock from that topic's archived
+     * high-water when this device left it earlier (rejoin), and from 0 when
+     * it never held it (a different family keeps the clock-reset safety the
+     * forgetAll KDoc describes) — SYNC-61 defect A.
+     */
+    fun restoreClockFromArchive(context: Context, topic: String) {
+        val archived = readClockHighWater(context, topic)
+        if (archived > 0) seedClock(archived)
+    }
+
     private companion object {
         const val FILE_NAME = "replicated_state"
         /** The whole replica in one string, before #291. Read once, to migrate. */
@@ -296,6 +328,9 @@ class ReplicatedStateStore(context: Context) {
         const val KEY_SECTION_PREFIX = "section:"
         const val KEY_PENDING = "pending"
         const val KEY_CLOCK = "clock"
+
+        /** Holds this device's Lamport high-water per topic, outside the replica so it survives forgetAll (SYNC-61). */
+        const val ARCHIVE_FILE_NAME = "replicated_state_clock_archive"
 
         /**
          * Enough to hold a long editing session offline; far short of unbounded.

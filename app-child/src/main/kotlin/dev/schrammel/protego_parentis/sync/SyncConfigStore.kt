@@ -118,14 +118,19 @@ class SyncConfigStore(
      * server with the wrong backend — the token is the unit a family is described
      * in, and it either parses as a whole or not at all.
      */
-    fun join(token: FamilyToken, passphrase: String): Boolean =
-        save(
+    fun join(token: FamilyToken, passphrase: String): Boolean {
+        val ok = save(
             enabled = true,
             transport = token.kind,
             serverUrl = token.serverUrl,
             topic = token.topic,
             passphrase = passphrase,
         )
+        // A new family generation so any task enqueued under the previous topic
+        // can never be mistaken for this family's work (SYNC-61 defect B).
+        if (ok) prefs.edit(commit = true) { putString(KEY_FAMILY_GENERATION, UUID.randomUUID().toString()) }
+        return ok
+    }
 
     /**
      * Moves the family to a different address, keeping its identity.
@@ -143,6 +148,7 @@ class SyncConfigStore(
             remove(KEY_LAST_POLL_SERVER_TIME)
             remove(KEY_LAST_POLL_MSG_ID)
             remove(KEY_LAST_POLL_TOPIC)
+            putString(KEY_FAMILY_GENERATION, UUID.randomUUID().toString())
         }
     }
 
@@ -265,6 +271,21 @@ class SyncConfigStore(
             remove(KEY_PASSPHRASE_LEGACY)
         }
         cachedPassphrase = null
+    }
+
+    /** The family generation id this phone's settings carry for the current topic. */
+    fun familyGeneration(): String = prefs.getString(KEY_FAMILY_GENERATION, "").orEmpty()
+
+    /**
+     * Forgets the family generation id (used when leaving).
+     *
+     * Leaving must also invalidate the generation so any task that was enqueued
+     * under the old family cannot later be mistaken for belonging to the new one.
+     */
+    fun forgetFamilyGeneration() {
+        prefs.edit {
+            remove(KEY_FAMILY_GENERATION)
+        }
     }
 
     /** Whether the phone can keep a passphrase at all, so a screen can say so. */
@@ -658,6 +679,10 @@ class SyncConfigStore(
         const val KEY_LAST_POLL_TOPIC = "last_poll_topic"
         const val KEY_RATE_LIMITED_UNTIL = "rate_limited_until"
         const val KEY_RATE_LIMIT_STRIKES = "rate_limit_strikes"
+
+        /** Family generation id for this family on this topic — regenerated on join/move/leave. */
+        const val KEY_FAMILY_GENERATION = "family_generation"
+
         const val KEY_LAST_HEARTBEAT = "last_heartbeat"
         const val KEY_LAST_ANNOUNCE = "last_announce"
         const val KEY_LAST_DIGEST = "last_digest"

@@ -105,7 +105,7 @@ internal class PolicyRecordReplication(context: Context) {
 
     /** Return the URLs currently stored under *root* (hashed path segments).
      */
-    fun getWebFilterUrls(root: String): List<String> = state.children(root).values.filter { it != null }.toList()
+    fun getWebFilterUrls(root: String): List<String> = state.children(root).values.toList()
 
     companion object {
         const val PRESENT = "1"

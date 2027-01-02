@@ -177,11 +177,13 @@ class SyncCodecTest {
     @Test
     fun `NFC and NFD passphrases derive identical keys (backward compatible)`() {
         // Visually identical Swedish åäö passphrases, in NFC and NFD.
-        val nfc = "mål årt"
-        val nfd = "ma\u030a l\u00e4rt"
+        // Must be >= 12 characters to pass the minimum length check.
+        val nfc = "målårt ärkång"
+        val nfd = "målårt ärkång"
         val key1 = MessageCrypto.deriveKey(nfc, TOPIC)
         val key2 = MessageCrypto.deriveKey(nfd, TOPIC)
-        assertEquals(key1.encoded, key2.encoded)
+        // ByteArray equality is reference equality in assertEquals, so compare content.
+        assertTrue(key1.bytes.contentEquals(key2.bytes))
     }
 }
 

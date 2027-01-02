@@ -64,13 +64,31 @@ internal class MessageTransmitter(
         onSent: (PublishOutcome) -> Unit = {},
     ) {
         val settings = config.load()
+        val familyGen = config.familyGeneration()
         if (!settings.isUsable) {
             onSent(PublishOutcome.FAILED)
             return
         }
 
         SyncKeying.execute {
-            val key = SyncKeying.keyFor(settings)
+            // SYNC-61 defect B: leave()/join()/move() may have run between enqueue
+            // and this task's turn on the executor. The settings captured above are
+            // already stale, so re-check what the family is now and abort rather
+            // than POST pre-leave traffic to the old family with the old key — and
+            // never call onSent (which clears pending) for work that belongs to a
+            // family this phone has left.
+            val current = config.load()
+            val currentGen = config.familyGeneration()
+            if (current.topic != settings.topic ||
+                current.passphrase != settings.passphrase ||
+                currentGen != familyGen ||
+                !current.isUsable
+            ) {
+                onSent(PublishOutcome.FAILED)
+                return@execute
+            }
+
+            val key = SyncKeying.keyFor(current)
             if (key == null) {
                 Diagnostics.record(appContext, DiagnosticEvent.SYNC_KEY_UNAVAILABLE)
                 onSent(PublishOutcome.FAILED)
@@ -87,7 +105,7 @@ internal class MessageTransmitter(
                     fields = fields,
                     senderKey = signer.publicKeyBase64,
                     senderRole = syncRole(),
-                    senderName = settings.deviceName,
+                    senderName = current.deviceName,
                 )
                 MessageSignatures.sign(signer, SyncCodec.encode(message))
             }.getOrElse {
@@ -99,7 +117,7 @@ internal class MessageTransmitter(
             }
 
             val sealed = MessageCrypto.seal(key, signed)
-            val transport = Transports.of(settings)
+            val transport = Transports.of(current)
             val chunks = MessageFragments.split(id, sealed, transport.maxEnvelopeChars)
 
             // Honour an existing rate-limit window without touching the relay.
@@ -185,6 +203,14 @@ internal class MessageTransmitter(
     /** Re-publishes due outbox entries on the sync executor, preserving ciphertext and message id. */
     fun flushDueOutbox() {
         SyncKeying.execute {
+            // SYNC-61: re-validate that we are still on the same family before
+            // dispatching any outbox retry. If leave()/join()/move() ran since
+            // the original enqueue, we abort rather than sending to the old topic
+            // with an old key / clearing new-family pending ops.
+            val current = config.load()
+            val currentGen = config.familyGeneration()
+            if (current.topic.isBlank() || current.passphrase.isBlank() || currentGen != config.familyGeneration() || !current.isUsable) return@execute
+
             val currentNow = now()
             val limitedUntil = config.rateLimitedUntil(currentNow)
             if (limitedUntil != null) {
@@ -192,7 +218,7 @@ internal class MessageTransmitter(
                 scheduleRetry(delay) { flushDueOutbox() }
                 return@execute
             }
-            val settings = config.load()
+            val settings = current
             if (!settings.isUsable) return@execute
             val transport = Transports.of(settings)
             val due = outbox.dueEntries(currentNow.toEpochMilli())
