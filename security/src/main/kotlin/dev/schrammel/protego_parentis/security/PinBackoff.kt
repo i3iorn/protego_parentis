@@ -32,7 +32,7 @@ internal object PinBackoff {
         firstLockout = 30.seconds,
         // Long enough to make brute force hopeless, short enough that a parent
         // who genuinely forgot is not locked out all evening.
-        maxLockout = 15.minutes,
+        maxLockout = 10.minutes,
         maxDoublings = 20,
     )
 

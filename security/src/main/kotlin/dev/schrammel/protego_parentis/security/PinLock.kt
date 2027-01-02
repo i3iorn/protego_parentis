@@ -29,10 +29,27 @@ class PinLock(context: Context) {
         stored.stageWrite(editor, salt, PinHash.of(pin, salt))
     }
 
+    /**
+     * Verifies [pin] against the stored hash, transparently upgrading hashes
+     * stored at the pre-`5c07ed5` work factor (150_000 rounds) to the current
+     * 1_200_000 rounds on the first successful login.
+     *
+     * `SaltedHashStore` predates per-hash iteration metadata, so without this
+     * fallback every PIN set before that iteration bump stopped matching after
+     * the app updated even though the user entered the right PIN and the stored
+     * salt/hash were intact. Wrong PINs fail both checks and never rewrite the
+     * stored hash. Upgrade failure (e.g. disk full) still lets the correct PIN in
+     * — the next successful login retries the upgrade.
+     */
     fun verify(pin: String): Boolean {
         val salt = stored.salt() ?: return false
         val expected = stored.hash() ?: return false
-        return PinHash.matches(pin, salt, expected)
+        if (PinHash.matches(pin, salt, expected)) return true
+        if (!PinHash.matches(pin, salt, expected, PinHash.LEGACY_ITERATIONS)) return false
+
+        val upgradedSalt = PinHash.newSalt()
+        stored.write(upgradedSalt, PinHash.of(pin, upgradedSalt))
+        return true
     }
 
     /**

@@ -60,6 +60,25 @@ class PinVerifierTest {
     }
 
     @Test
+    fun `a legacy pre-upgrade pin verifies through verifier and clears prior wrong attempts`() {
+        val salt = ByteArray(16) { it.toByte() }
+        val legacyHash = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(
+                javax.crypto.spec.PBEKeySpec("4821".toCharArray(), salt, 150_000, 256),
+            ).encoded
+        context.getSharedPreferences("security", Context.MODE_PRIVATE).edit()
+            .putString("pin_salt", java.util.Base64.getEncoder().encodeToString(salt))
+            .putString("pin_hash", java.util.Base64.getEncoder().encodeToString(legacyHash))
+            .commit()
+        val verifier = verifier()
+        repeat(2) { verifier.verify("0000") }
+
+        assertTrue("legacy PIN must pass PinVerifier after app update", verifier.verify("4821"))
+        assertEquals(Duration.ZERO, verifier.lockoutRemaining())
+        assertTrue("still verifies on next attempt after upgrade", verifier.verify("4821"))
+    }
+
+    @Test
     fun `a wrong pin fails and is recorded as a diagnostic`() {
         PinLock(context).set("123456")
         val verifier = verifier()
