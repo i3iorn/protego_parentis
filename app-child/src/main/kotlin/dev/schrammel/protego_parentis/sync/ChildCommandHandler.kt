@@ -148,6 +148,7 @@ internal class ChildCommandHandler(
         // So every parent phone sees it next time places replicate, the same
         // path a place created by hand on this device already takes.
         PolicyReplication(appContext).pushPlaceRefsFromLocal()
+        publisher.publishPendingOps()
         Audit.record(
             context = appContext,
             actor = AuditActor.PARENT,
@@ -189,6 +190,12 @@ internal class ChildCommandHandler(
         if (rule != null) AppRegistry.childStores.contextRules.upsert(rule)
         else AppRegistry.childStores.contextRules.delete(blockId)
         AppRegistry.childStores.appReview.markReviewed(packageName)
+        // Also queue and flush replica ops now so parent views and other
+        // replicas converge immediately rather than at the next poll end (#474).
+        val policyRep = PolicyReplication(appContext)
+        policyRep.pushFromLocalPolicy()
+        policyRep.pushContextRulesFromLocal()
+        publisher.publishPendingOps()
         Audit.record(
             context = appContext,
             actor = AuditActor.PARENT,
@@ -264,6 +271,7 @@ internal class ChildCommandHandler(
         // Also recorded as ops, so the change reaches every device on the newer
         // protocol rather than only the two ends of this legacy exchange.
         PolicyReplication(appContext).pushFromLocalPolicy()
+        publisher.publishPendingOps()
         Audit.record(
             context = appContext,
             actor = AuditActor.PARENT,
