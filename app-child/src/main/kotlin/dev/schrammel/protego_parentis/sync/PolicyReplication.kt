@@ -19,6 +19,7 @@ import dev.schrammel.protego_parentis.sync.core.DeviceId
 import dev.schrammel.protego_parentis.sync.core.ReplicationRules
 import dev.schrammel.protego_parentis.sync.core.StateOp
 import java.time.Instant
+import kotlin.time.Duration.Companion.minutes
 import dev.schrammel.protego_parentis.sync.core.Enrolment
 import dev.schrammel.protego_parentis.sync.core.StateMerge
 import dev.schrammel.protego_parentis.security.LocalDeviceId
@@ -253,7 +254,166 @@ class PolicyReplication(context: Context) {
      * runs.
      */
     fun pullIntoLocalPolicy(childId: DeviceId? = defaultChildId()) {
-        store.applySnapshot(read(childId) ?: return)
+        pullIntoLocalPolicyForPaths(childId, changedPaths = null)
+    }
+
+    /**
+     * Applies replicated policy values to local stores without ever filling
+     * absent registers with defaults (#472).
+     *
+     * - A scalar is written only when its register holds a live value in the
+     *   replica AND (when [changedPaths] is given) that exact path changed.
+     * - A set/map/collection is written only when a path in that subtree changed
+     *   (or replica holds entries there when [changedPaths] is null), so an
+     *   unrelated policy edit never clears another set to `emptyList()`.
+     * - Categories merge per category id; only categories touched by
+     *   [changedPaths] are upserted or tombstone-removed.
+     * - Marks [KEY_PUSHED_VERSION] to the resulting local version so
+     *   [pushFromLocalPolicy] never republishes pulled values back over replica.
+     */
+    internal fun pullIntoLocalPolicyForPaths(
+        childId: DeviceId? = defaultChildId(),
+        changedPaths: Set<String>? = null,
+    ): Boolean {
+        val id = childId ?: return false
+        val root = "$POLICY/${id.value}"
+        val entries = state.entries
+
+        fun live(path: String): String? = entries["$root/$path"]?.value
+        fun pathTouched(path: String): Boolean = changedPaths == null || path in changedPaths
+        fun subtreeTouched(path: String): Boolean =
+            if (changedPaths != null) {
+                changedPaths.any { it == path || it.startsWith("$path/") }
+            } else {
+                entries.keys.any { it.startsWith("$path/") }
+            }
+
+        val applied = store.applyFromReplica {
+            live(PATH_DAILY_LIMIT)?.toIntOrNull()?.let { v ->
+                if (pathTouched("$root/$PATH_DAILY_LIMIT")) dailyLimitMinutes = v
+            }
+            live(PATH_INSTALL_POLICY)?.let { v ->
+                if (pathTouched("$root/$PATH_INSTALL_POLICY")) {
+                    installPolicy = runCatching { InstallPolicy.valueOf(v) }.getOrDefault(installPolicy)
+                }
+            }
+            live(PATH_INSTALL_WINDOW)?.toLongOrNull()?.let { v ->
+                if (pathTouched("$root/$PATH_INSTALL_WINDOW")) installWindowUntil = Instant.ofEpochMilli(v)
+            }
+
+            if (subtreeTouched("$root/$PATH_EXEMPT")) exemptPackages = members("$root/$PATH_EXEMPT")
+            if (subtreeTouched("$root/$PATH_BLOCKED")) blockedPackages = members("$root/$PATH_BLOCKED")
+            if (subtreeTouched("$root/$PATH_HIDDEN")) hiddenPackages = members("$root/$PATH_HIDDEN")
+            if (subtreeTouched("$root/$PATH_NETWORK_BLOCKED")) {
+                networkBlockedPackages = members("$root/$PATH_NETWORK_BLOCKED")
+            }
+            if (subtreeTouched("$root/$PATH_APP_LIMITS")) {
+                appLimits = state.children("$root/$PATH_APP_LIMITS")
+                    .mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }
+                    .toMap()
+            }
+
+            val catRoot = "$root/$PATH_CATEGORIES"
+            if (subtreeTouched(catRoot)) {
+                val affectedCatIds: Set<String> = if (changedPaths != null) {
+                    changedPaths.mapNotNull { p ->
+                        if (p.startsWith("$catRoot/")) {
+                            p.removePrefix("$catRoot/").substringBefore('/').takeIf(String::isNotEmpty)
+                        } else {
+                            null
+                        }
+                    }.toSet()
+                } else {
+                    entries.keys.filter { it.startsWith("$catRoot/") }
+                        .map { it.removePrefix("$catRoot/").substringBefore('/') }
+                        .filter(String::isNotEmpty)
+                        .toSet()
+                }
+                val merged = categories.associateBy { it.id }.toMutableMap()
+                affectedCatIds.forEach { catId ->
+                    val cRoot = "$catRoot/$catId"
+                    val name = live("$PATH_CATEGORIES/$catId/name")
+                    val nameTombstoned = entries["$cRoot/name"]?.isTombstone == true
+                    val subtreeKeys = entries.keys.filter { it.startsWith("$cRoot/") }
+                    val allTombstoned = subtreeKeys.isNotEmpty() && subtreeKeys.all { entries[it]?.value == null }
+                    when {
+                        nameTombstoned || allTombstoned -> merged.remove(catId)
+                        name != null -> {
+                            val cat = StoredCategory(
+                                id = catId,
+                                name = name,
+                                limitMinutes = live("$PATH_CATEGORIES/$catId/limitMinutes")?.toIntOrNull() ?: 0,
+                                packages = members("$cRoot/packages"),
+                                subcategories = members("$cRoot/subcategories"),
+                            )
+                            merged[catId] = cat
+                        }
+                        else -> Unit // name missing mid-arrival without tombstone: keep local record
+                    }
+                }
+                val ordered = categories.mapNotNull { c -> merged.remove(c.id) } + merged.values.toList()
+                categories = ordered
+            }
+
+            live(PATH_WEB_PROFILE)?.let { v ->
+                if (pathTouched("$root/$PATH_WEB_PROFILE")) webFilterProfile = DnsProfile.parse(v)
+            }
+            live(PATH_WEB_CUSTOM_HOST)?.let { v ->
+                if (pathTouched("$root/$PATH_WEB_CUSTOM_HOST")) webFilterCustomHost = v
+            }
+
+            val curFilter = browserPolicy
+            val safe = live(PATH_WEB_SAFE_SEARCH)?.toBooleanStrictOrNull()
+            val yt = live(PATH_WEB_YOUTUBE)?.toBooleanStrictOrNull()
+            val inc = live(PATH_WEB_INCOGNITO)?.toBooleanStrictOrNull()
+            val susp = live(PATH_WEB_SUSPEND_BROWSERS)?.toBooleanStrictOrNull()
+            val applySafe = safe != null && pathTouched("$root/$PATH_WEB_SAFE_SEARCH")
+            val applyYt = yt != null && pathTouched("$root/$PATH_WEB_YOUTUBE")
+            val applyInc = inc != null && pathTouched("$root/$PATH_WEB_INCOGNITO")
+            val applySusp = susp != null && pathTouched("$root/$PATH_WEB_SUSPEND_BROWSERS")
+            val urlsBlockedChanged = subtreeTouched("$root/$PATH_WEB_BLOCKED_URLS")
+            val urlsAllowedChanged = subtreeTouched("$root/$PATH_WEB_ALLOWED_URLS")
+            if (applySafe || applyYt || applyInc || applySusp || urlsBlockedChanged || urlsAllowedChanged) {
+                browserPolicy = curFilter.copy(
+                    forceSafeSearch = if (applySafe) safe else curFilter.forceSafeSearch,
+                    restrictYouTube = if (applyYt) yt else curFilter.restrictYouTube,
+                    blockIncognito = if (applyInc) inc else curFilter.blockIncognito,
+                    blockedUrls = if (urlsBlockedChanged) members("$root/$PATH_WEB_BLOCKED_URLS").toList()
+                        else curFilter.blockedUrls,
+                    allowedUrls = if (urlsAllowedChanged) members("$root/$PATH_WEB_ALLOWED_URLS").toList()
+                        else curFilter.allowedUrls,
+                    suspendUnmanagedBrowsers = if (applySusp) susp else curFilter.suspendUnmanagedBrowsers,
+                )
+            }
+            if (subtreeTouched("$root/$PATH_WEB_COUNT_VISITS")) {
+                live(PATH_WEB_COUNT_VISITS)?.toBooleanStrictOrNull()?.let { webFilterCountVisits = it }
+            }
+
+            val curGoal = goal
+            val gEn = live(PATH_GOAL_ENABLED)?.toBooleanStrictOrNull()
+            val gMin = live(PATH_GOAL_MAX_MINUTES)?.toIntOrNull()
+            val gPrize = live(PATH_GOAL_PRIZE)
+            val applyGEn = gEn != null && pathTouched("$root/$PATH_GOAL_ENABLED")
+            val applyGMin = gMin != null && pathTouched("$root/$PATH_GOAL_MAX_MINUTES")
+            val applyGPrize = gPrize != null && pathTouched("$root/$PATH_GOAL_PRIZE")
+            if (applyGEn || applyGMin || applyGPrize) {
+                goal = curGoal.copy(
+                    enabled = if (applyGEn) gEn else curGoal.enabled,
+                    maxUsage = (if (applyGMin) gMin else curGoal.maxUsage.inWholeMinutes.toInt()).minutes,
+                    prize = if (applyGPrize) gPrize else curGoal.prize,
+                )
+            }
+
+            if (subtreeTouched("$root/$PATH_DISABLED_FEATURES")) {
+                disabledFeatures = members("$root/$PATH_DISABLED_FEATURES")
+                    .mapNotNull { dev.schrammel.protego_parentis.enumOrNull<dev.schrammel.protego_parentis.rules.Feature>(it) }
+                    .toSet()
+            }
+        }
+
+        // Pulled values came FROM replica — never queue them back as local edits.
+        prefs.edit(commit = true) { putLong(KEY_PUSHED_VERSION, store.version) }
+        return applied
     }
 
     /**
